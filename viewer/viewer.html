@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>__TITLE__</title>
+<!--
+  sketch-to-room 3D 演示。房间数据在下方 ROOM 常量里，由 run.py 从房间 JSON 注入，
+  不要手改这个文件里的数字——改 JSON 重新生成，否则平面图和 3D 会对不上。
+
+  three.js 从 CDN 加载（jsDelivr，失败切 unpkg）。离线交付：生成时加 --offline，
+  工具会把 three.module.js 下载到同目录，这个文件会优先用本地的。
+  注意 ES module 不能用 file:// 直接打开（浏览器拦 CORS）。本地请起静态服务：
+    python3 -m http.server 8000
+  发给客户请发 https 链接。微信内置浏览器能开：只用 WebGL，不用 importmap，
+  像素比封顶 2，阴影按设备降档。
+
+  URL 参数：?view=home|door|top &dims=1 &night=1 &door=1 &walk=1 &ui=0 &still=1
+  ui=0+still=1 是给截图用的：效果图的布局底图就这么截。
+-->
+<style>
+:root{--ink:#27272a;--mut:#71717a;--line:rgba(24,24,27,.10);--card:rgba(255,255,255,.88);--acc:#b45309}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#e8e4dc;
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:var(--ink)}
+#app{position:fixed;inset:0} canvas{display:block;touch-action:none}
+.card{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 8px 28px rgba(39,32,22,.13);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#title{top:calc(12px + env(safe-area-inset-top));left:12px;padding:11px 15px 10px;pointer-events:none;max-width:min(76vw,340px)}
+#title h1{margin:0;font-size:16px;font-weight:650}
+#title p{margin:2px 0 0;font-size:11.5px;color:var(--mut)}
+#bar{left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));
+  display:flex;gap:2px;padding:5px;border-radius:16px;max-width:calc(100vw - 16px);overflow-x:auto;scrollbar-width:none}
+#bar button{appearance:none;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;
+  padding:8px 12px;border-radius:11px;cursor:pointer;white-space:nowrap}
+#bar button.on{background:#27272a;color:#fafafa}
+#bar button.walk{background:var(--acc);color:#fff;font-weight:600}
+.sep{width:1px;background:var(--line);margin:5px 3px;flex:0 0 auto}
+#info{left:12px;bottom:calc(72px + env(safe-area-inset-bottom));padding:12px 15px;max-width:290px;
+  opacity:0;transition:.25s;pointer-events:none}
+#info.show{opacity:1} #info h2{margin:0 0 2px;font-size:14.5px}
+#info .sz{font-size:12.5px;color:var(--acc);font-weight:600}
+#info p{margin:4px 0 0;font-size:12px;color:var(--mut)} #info .warn{color:#b91c1c;font-weight:600}
+#stick{position:absolute;left:20px;bottom:calc(84px + env(safe-area-inset-bottom));width:112px;height:112px;border-radius:50%;
+  background:rgba(255,255,255,.35);border:1px solid rgba(255,255,255,.65);display:none;touch-action:none}
+#nub{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,.92)}
+body.walking #stick{display:block}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#ece8e0;z-index:9}
+#load div{text-align:center;color:var(--mut);font-size:13px;padding:0 28px;max-width:440px}
+#load b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
+.spin{width:26px;height:26px;margin:0 auto 14px;border:2.5px solid #d6cfc2;border-top-color:var(--acc);
+  border-radius:50%;animation:s .8s linear infinite} @keyframes s{to{transform:rotate(360deg)}}
+body.no-ui .card,body.no-ui #stick{display:none!important}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="card" id="title"><h1 id="t1"></h1><p id="t2"></p><p id="mode">拖动旋转 · 双指缩放 · 点家具看尺寸</p></div>
+<div class="card" id="info"></div>
+<div id="stick"><div id="nub"></div></div>
+<nav class="card" id="bar"></nav>
+<div id="load"><div><div class="spin"></div><b>正在搭建房间</b><span id="loadMsg">尺寸全部来自房间 JSON…</span></div></div>
+<script>
+const ROOM = __ROOM_JSON__;
+window.__threeSources = __THREE_SOURCES__;
+window.__fail = m => { const e=document.getElementById('loadMsg'); if(e) e.innerHTML=m;
+  document.querySelector('.spin')?.remove(); };
+setTimeout(()=>{ if(!window.__ready && !window.__booted)
+  window.__fail('3D 库加载较慢或网络受限。<br>请换个网络重试，或生成时加 --offline 把 three.js 放到本地。'); },15000);
+</script>
+<script type="module">
+let THREE;
+for (const url of window.__threeSources) { try { THREE = await import(url); break; } catch(e){} }
+if (!THREE) { window.__fail('3D 库没能加载（CDN 都连不上）。<br>请联网重试，或重新生成时加 --offline。'); throw new Error('three.js unavailable'); }
+window.__booted = true;
+
+const R = ROOM.room, W=R.width, D=R.depth, H=R.height||2700, T=R.wall_thickness||100;
+const qs = new URLSearchParams(location.search);
+if (qs.get('ui')==='0') document.body.classList.add('no-ui');
+/* JSON mm (x 西→东, y 南→北) → three 米 (北 = -Z) */
+const mx = x => (x-W/2)/1000, mz = y => (D/2-y)/1000, m = v => v/1000;
+
+const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+document.getElementById('app').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe6e1d6);
+scene.fog = new THREE.Fog(0xe6e1d6, 16, 34);
+const camera = new THREE.PerspectiveCamera(46, innerWidth/innerHeight, .05, 70);
+
+/* ---------- 程序化贴图，不外链图片 ---------- */
+let seed=11; const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647);
+function canvasTex(w,h,draw,rx=1,ry=1){
+  const c=document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d'),w,h);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8;
+  t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(rx,ry); return t;
+}
+function wood(base,planks){
+  return (g,w,h)=>{ g.fillStyle=base; g.fillRect(0,0,w,h); const pw=w/planks;
+    for(let i=0;i<planks;i++){
+      g.fillStyle=`rgba(${rnd()<.5?'255,238,210':'60,40,20'},${.03+rnd()*.07})`; g.fillRect(i*pw,0,pw,h);
+      for(let k=0;k<40;k++){ const x=i*pw+rnd()*pw;
+        g.strokeStyle=rnd()<.72?`rgba(122,90,58,${.04+rnd()*.12})`:`rgba(255,240,216,${.08+rnd()*.1})`;
+        g.lineWidth=.6+rnd()*1.6; g.beginPath(); g.moveTo(x,0);
+        for(let y=0;y<=h;y+=h/8) g.lineTo(x+Math.sin(y*.012+k)*3,y); g.stroke(); }
+      g.fillStyle='rgba(88,64,40,.55)'; g.fillRect(i*pw,0,1.6,h);
+      let y=(i*.37%1)*h; while(y<h){ g.fillRect(i*pw,y,pw,1.6); y+=h*.45; } } };
+}
+const tileTex = canvasTex(512,512,(g,w,h)=>{ g.fillStyle='#e9e4da'; g.fillRect(0,0,w,h);
+  for(let i=0;i<7000;i++){ g.fillStyle=rnd()<.5?'rgba(170,160,145,.14)':'rgba(255,255,250,.16)';
+    g.fillRect(rnd()*w,rnd()*h,1.8,1.8); }
+  for(let i=0;i<26;i++){ g.strokeStyle='rgba(180,170,155,.18)'; g.lineWidth=1+rnd()*2;
+    g.beginPath(); let x=rnd()*w,y=rnd()*h; g.moveTo(x,y);
+    for(let k=0;k<5;k++){ x+=(rnd()-.5)*130; y+=(rnd()-.5)*130; g.lineTo(x,y); } g.stroke(); }
+  g.fillStyle='rgba(150,142,130,.8)'; g.fillRect(0,0,w,3); g.fillRect(0,0,3,h); }, W/600, D/600);
+const wallTex = canvasTex(512,512,(g,w,h)=>{ g.fillStyle=ROOM.style?.wall_color||'#f2ede4'; g.fillRect(0,0,w,h);
+  for(let i=0;i<8000;i++){ g.fillStyle=rnd()<.5?'rgba(190,178,158,.12)':'rgba(255,255,250,.15)';
+    g.fillRect(rnd()*w,rnd()*h,1.8,1.8); } },2,2);
+const fabric = canvasTex(256,256,(g,w,h)=>{ g.fillStyle='#f7f5f2'; g.fillRect(0,0,w,h);
+  for(let i=0;i<w;i+=3){ g.fillStyle='rgba(120,115,105,.08)'; g.fillRect(i,0,1.4,h); g.fillRect(0,i,w,1.4); } },5,5);
+const M = o => new THREE.MeshStandardMaterial(o);
+const MAT = {
+  floor: M({map: ROOM.style?.floor==='tile' ? tileTex : canvasTex(1024,1024,wood('#c9a87c',6),W/2000,D/2000), roughness:.7}),
+  wall: M({map:wallTex, roughness:.95}), ceil: M({color:0xfbf9f4, roughness:1}),
+  oak: M({map:canvasTex(512,512,wood('#cfae84',3)), roughness:.65}),
+  walnut: M({map:canvasTex(512,512,wood('#7d5c40',3)), roughness:.6}),
+  cream: M({color:0xefe7da, roughness:.5}), stone: M({color:0xf3f0ea, roughness:.25}),
+  black: M({color:0x2c2c30, roughness:.4, metalness:.3}),
+  bronze: M({color:0x8a6a4a, roughness:.35, metalness:.75}),
+  chrome: M({color:0xc9ccd0, roughness:.2, metalness:.9}),
+  steel: M({color:0xc4c8cc, roughness:.38, metalness:.25}),
+  glass: M({color:0xcfe0ea, roughness:.08, metalness:.1, transparent:true, opacity:.32}),
+  fluted: M({color:0xdfe9ee, roughness:.35, transparent:true, opacity:.82}),
+  white: M({color:0xf6f4ef, roughness:.55}),
+  linen: c => M({map:fabric, color:c, roughness:.95}),
+};
+
+/* ---------- 基础几何 ---------- */
+const room = new THREE.Group(); scene.add(room);
+const pickables = [];
+function box(parent,w,h,d,mat,x,y,z,cast=true){
+  const o=new THREE.Mesh(new THREE.BoxGeometry(Math.max(w,.001),Math.max(h,.001),Math.max(d,.001)),mat);
+  o.position.set(x,y,z); o.castShadow=cast; o.receiveShadow=true; parent.add(o); return o;
+}
+/* 按 JSON 坐标放方块：x,y,w,d 是平面占地，z0 起高，h 高 */
+function boxMM(parent,x,y,w,d,z0,h,mat,cast=true){
+  return box(parent,m(w),m(h),m(d),mat,mx(x+w/2),m(z0+h/2),mz(y+d/2),cast);
+}
+function cyl(parent,r,h,mat,x,y,z,seg=20){
+  const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,seg),mat);
+  o.position.set(x,y,z); o.castShadow=true; o.receiveShadow=true; parent.add(o); return o;
+}
+function tag(group, info){ group.traverse(o=>{ if(o.isMesh){ o.userData.info=info; pickables.push(o); } }); }
+function infoOf(f){
+  return { name:f.label||f.id,
+    size:`${f.width} × ${f.depth} × ${f.height||750} mm`+(f.elevation?` · 离地 ${f.elevation}`:''),
+    note:(f.status==='assumed'?'<span class="warn">推断值，待确认。</span> ':'')+(f.note||'') };
+}
+
+/* 地面 + 模型底座 */
+{
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(m(W),m(D)),MAT.floor);
+  floor.rotation.x=-Math.PI/2; floor.receiveShadow=true; room.add(floor);
+  box(room,m(W+2*T+60),.14,m(D+2*T+60),M({color:0xcfc6b6,roughness:.9}),0,-.075,0,false);
+  box(room,m(W+2*T+500),.05,m(D+2*T+500),M({color:0xbfb4a1,roughness:.95}),0,-.17,0,false);
+  const g=new THREE.Mesh(new THREE.CircleGeometry(16,48),M({color:0xdcd4c5,roughness:1}));
+  g.rotation.x=-Math.PI/2; g.position.y=-.198; g.receiveShadow=true; scene.add(g);
+}
+
+/* ---------- 墙与门窗：挡视线的墙在剖切视图里自动淡出 ---------- */
+const wallG = {}; const fadeGroups = [];
+for (const w of ['north','south','east','west']){ wallG[w]=new THREE.Group(); room.add(wallG[w]); }
+const wallBox = { north:(a,b)=>[a,D,b-a,T], south:(a,b)=>[a,-T,b-a,T],
+                  west:(a,b)=>[-T,a,T,b-a], east:(a,b)=>[W,a,T,b-a] };
+const doors = [];   // {set(t)} 开门动画统一驱动
+{
+  for (const wall of ['north','south','east','west']){
+    const len = (wall==='north'||wall==='south') ? W : D;
+    const holes = (ROOM.openings||[]).filter(o=>o.wall===wall)
+      .map(o=>[o.offset,o.offset+o.width]).sort((a,b)=>a[0]-b[0]);
+    let cur=0;
+    for (const [a,b] of [...holes,[len,len]]){
+      if (a>cur) boxMM(wallG[wall],...wallBox[wall](cur,a),0,H,MAT.wall);
+      cur=Math.max(cur,b);
+    }
+  }
+  window.__corners = [];
+  for (const [x,y,a,b] of [[-T,-T,'west','south'],[W,-T,'east','south'],[-T,D,'west','north'],[W,D,'east','north']]){
+    const g=new THREE.Group(); room.add(g); boxMM(g,x,y,T,T,0,H,MAT.wall);
+    __corners.push({g,walls:[a,b]});   /* 墙角柱子跟着相邻两面墙一起淡出，不然剖切图中间杵根柱子 */
+  }
+
+  for (const o of ROOM.openings||[]){
+    const g=new THREE.Group(); wallG[o.wall].add(g);
+    const sill=o.sill ?? (o.type==='window'?900:0), h=o.height||2100;
+    const [bx,by,bw,bd]=wallBox[o.wall](o.offset,o.offset+o.width);
+    if (sill>0) boxMM(g,bx,by,bw,bd,0,sill,MAT.wall);
+    if (sill+h<H) boxMM(g,bx,by,bw,bd,sill+h,H-sill-h,MAT.wall);   // 上梁/窗上墙
+    const horiz = o.wall==='north'||o.wall==='south';
+    /* 洞口局部坐标：u 沿墙（0..width），n 墙厚方向 */
+    const put=(u,n,uw,nd,z0,zh,mat)=> horiz
+      ? boxMM(g,o.offset+u,by+n,uw,nd,z0,zh,mat)
+      : boxMM(g,bx+n,o.offset+u,nd,uw,z0,zh,mat);
+
+    if (o.type==='window'){
+      const f=55;
+      put(0,T/2-35,o.width,70,sill,f,MAT.black); put(0,T/2-35,o.width,70,sill+h-f,f,MAT.black);
+      put(0,T/2-35,f,70,sill,h,MAT.black); put(o.width-f,T/2-35,f,70,sill,h,MAT.black);
+      put(o.width/2-22,T/2-32,44,64,sill,h,MAT.black);
+      put(f,T/2-6,o.width-2*f,12,sill+f,h-2*f,MAT.glass);
+      { /* 窗外：天空渐变 + 远楼剪影。没有它窗户就是一块灰板，效果图底图也会被带偏 */
+        const tex=canvasTex(512,320,(c2,w2,h2)=>{
+          const gr=c2.createLinearGradient(0,0,0,h2);
+          gr.addColorStop(0,'#a9c6de'); gr.addColorStop(.62,'#dfe7ea'); gr.addColorStop(1,'#c9c2b2');
+          c2.fillStyle=gr; c2.fillRect(0,0,w2,h2);
+          for (let i=0;i<26;i++){ const bw=24+rnd()*60, bh=60+rnd()*150;
+            c2.fillStyle=`rgba(${140+rnd()*30|0},${150+rnd()*25|0},${160+rnd()*20|0},.75)`;
+            c2.fillRect(rnd()*w2,h2-bh-26,bw,bh); }
+          c2.fillStyle='rgba(120,130,105,.8)'; c2.fillRect(0,h2-30,w2,30);
+          for (let i=0;i<40;i++){ c2.fillStyle='rgba(100,118,88,.7)';
+            c2.beginPath(); c2.arc(rnd()*w2,h2-26-rnd()*22,9+rnd()*16,0,7); c2.fill(); }
+        });
+        const sky2=new THREE.Mesh(new THREE.PlaneGeometry(m(o.width+1600),m(h+1200)),
+          new THREE.MeshBasicMaterial({map:tex}));
+        const off=900, c=o.offset+o.width/2;
+        if (o.wall==='north'){ sky2.position.set(mx(c),m(sill+h/2),mz(D+T+off)); }
+        else if (o.wall==='south'){ sky2.position.set(mx(c),m(sill+h/2),mz(-T-off)); sky2.rotation.y=Math.PI; }
+        else if (o.wall==='west'){ sky2.position.set(mx(-T-off),m(sill+h/2),mz(c)); sky2.rotation.y=Math.PI/2; }
+        else { sky2.position.set(mx(W+T+off),m(sill+h/2),mz(c)); sky2.rotation.y=-Math.PI/2; }
+        g.add(sky2);
+      }
+      put(-40,(o.wall==='north'?-30:0),o.width+80,T+30,sill-28,28,MAT.stone);  // 窗台板
+    } else if (o.type==='sliding_door'){
+      const p=o.panels||2, active=o.active_panel??0, pw=o.width/p;
+      put(0,T/2-65,o.width,130,h-45,45,MAT.bronze);                 // 上轨
+      put(0,T/2-65,o.width,130,0,18,MAT.steel);
+      for (let i=0;i<p;i++){
+        const panel=new THREE.Group(); g.add(panel);
+        const lane = i===active ? T*.55 : T*.18, f=45, ph=h-70;
+        const P=(u,uw,z0,zh,mat)=>{ const n=lane-18;
+          return horiz ? boxMM(panel,o.offset+i*pw+u,by+n,uw,36,z0,zh,mat)
+                       : boxMM(panel,bx+n,o.offset+i*pw+u,36,uw,z0,zh,mat); };
+        P(6,f,20,ph,MAT.bronze); P(pw-f-6,f,20,ph,MAT.bronze);
+        P(6,pw-12,20,f,MAT.bronze); P(6,pw-12,20+ph-f,f,MAT.bronze);
+        P(6,pw-12,20+ph*.32,34,MAT.bronze);
+        P(f+6,pw-2*f-12,20+f,ph-2*f,MAT.fluted);
+        P(i===active?pw-90:60,22,950,320,MAT.bronze);                // 拉手
+        if (i===active){
+          const dir = active < p-1 ? 1 : -1;                          // 滑向相邻扇后面
+          doors.push({ set:t=>{ const s=m(dir*pw*.94*t);
+            panel.position.set(horiz?s:0,0,horiz?0:-s); } });
+        }
+      }
+    } else if (o.type==='door'){
+      put(0,T/2-45,40,90,0,h,MAT.white); put(o.width-40,T/2-45,40,90,0,h,MAT.white);
+      put(0,T/2-45,o.width,90,h-40,40,MAT.white);
+      const hinge=new THREE.Group(); g.add(hinge);
+      const hx = horiz?mx(o.offset+20):mx(o.wall==='west'?0:W);
+      const hz = horiz?mz(o.wall==='south'?0:D):mz(o.offset+o.width-20);
+      hinge.position.set(hx,0,hz);
+      const leaf=box(hinge, horiz?m(o.width-40):.04, m(h-40), horiz?.04:m(o.width-40),
+                     M({color:0xd8c6a8,roughness:.6}),
+                     horiz?m(o.width-40)/2:0, m(h-40)/2, horiz?0:m(o.width-40)/2);
+      box(hinge,.16,.025,.03,MAT.chrome, horiz?m(o.width-170):.05, 1.02, horiz?.05:m(o.width-170));
+      const sign = {south:-1,north:1,west:-1,east:1}[o.wall];
+      doors.push({ set:t=>{ hinge.rotation.y = sign*t*1.85; } });
+    }
+    tag(g,{name:o.label||o.id, size:`宽 ${o.width} · 高 ${h}`+(sill?` · 窗台 ${sill}`:''),
+           note:(o.status==='assumed'?'<span class="warn">推断值，待确认。</span> ':'')+(o.note||'')});
+  }
+  const test={ north:p=>p.z<mz(D)-.1, south:p=>p.z>mz(0)+.1, west:p=>p.x<mx(0)-.1, east:p=>p.x>mx(W)+.1 };
+  for (const w of ['north','south','east','west']) fadeGroups.push({g:wallG[w],test:test[w],t:1,mats:[]});
+  for (const c of __corners) fadeGroups.push({g:c.g, test:p=>c.walls.some(w=>test[w](p)), t:1, mats:[]});
+  for (const f of fadeGroups) f.g.traverse(o=>{ if(o.isMesh){ o.material=o.material.clone();
+    o.material.transparent=true; f.mats.push({m:o.material,o:o.material.opacity??1,dw:o.material.depthWrite}); } });
+}
+
+/* 天花：走进房间才出现 */
+const ceiling=new THREE.Group(); room.add(ceiling);
+const ceilGlow=[];
+{
+  box(ceiling,m(W+2*T),.1,m(D+2*T),MAT.ceil,0,m(H)+.05,0,false);
+  const shade=M({color:0xfbf6ea,emissive:0xffe2b4,emissiveIntensity:.06,roughness:.6});
+  cyl(ceiling,.30,.025,MAT.bronze,0,m(H)-.02,0,36);
+  const dome=new THREE.Mesh(new THREE.SphereGeometry(.285,32,14,0,Math.PI*2,Math.PI/2,Math.PI/2),shade);
+  dome.scale.y=.42; dome.position.y=m(H)-.03; ceiling.add(dome); ceilGlow.push(shade);
+}
+
+/* ---------- 家具 ---------- */
+const BOOKS=[0x8a5a44,0x4a5d6b,0x9a7b4f,0x6b7a5a,0xa8a29e,0x74584e,0x39424e,0xc2b49a];
+function furnitureGroup(f){
+  const g=new THREE.Group();
+  const facing=f.facing||'south';
+  const L=(facing==='north'||facing==='south')?f.width:f.depth;
+  const Dep=(facing==='north'||facing==='south')?f.depth:f.width;
+  g.position.set(mx(f.x+f.width/2), m(f.elevation||0), mz(f.y+f.depth/2));
+  g.rotation.y={south:0,north:Math.PI,east:Math.PI/2,west:-Math.PI/2}[facing];
+  const flip = facing==='west' ? -1 : 1;
+  /* 局部：u 沿长边，v 从背面到正面，z 离本件底面。单位 mm */
+  const B=(u,v,uw,vd,z0,zh,mat)=>box(g,m(uw),m(zh),m(vd),mat,
+    flip*m(u+uw/2-L/2), m(z0+zh/2), m(v+vd/2-Dep/2));
+  const C=(u,v,r,z0,zh,mat)=>cyl(g,m(r),m(zh),mat,flip*m(u-L/2),m(z0+zh/2),m(v-Dep/2));
+  const h=f.height||750, det=f.detail||{};
+
+  const cabinet=(bodyMat,doorMat,top)=>{
+    B(0,0,L,Dep-18,0,h-(top?40:0),bodyMat);
+    const doorsN=det.doors??Math.max(1,Math.round(L/600)), dr=det.drawers||0, n=doorsN+dr;
+    for (let i=0;i<n;i++){
+      const u=i*L/n+5, uw=L/n-10;
+      if (dr && i>=doorsN) for (let k=0;k<3;k++){
+        B(u,Dep-18,uw,18,60+k*(h-140)/3,(h-140)/3-8,doorMat);
+        B(u+uw/2-70,Dep,140,16,60+(k+1)*(h-140)/3-46,14,MAT.bronze);
+      } else {
+        B(u,Dep-18,uw,18,60,h-(top?100:70),doorMat);
+        B(u+uw/2-70,Dep,140,16,h-(top?110:90),14,MAT.bronze);
+      }
+    }
+    B(0,Dep-70,L,50,0,60,MAT.black);                       // 踢脚
+    if (top) B(-15,-10,L+30,Dep+25,h-40,40,MAT.stone);     // 台面挑出
+  };
+
+  switch(f.kind){
+    case 'bed': {
+      B(0,0,L,Dep,0,240,MAT.oak);
+      B(0,0,L,70,0,980,MAT.oak);                            // 床头板
+      B(30,80,L-60,Dep-110,240,210,MAT.linen(0xf4f1ec));    // 床垫
+      B(10,Dep*.34,L-20,Dep*.66,430,80,MAT.linen(0xb9c4cf));/* 被褥垂到床尾 */
+      B(10,Dep*.34,L-20,180,500,45,MAT.linen(0xd6dde4));    // 翻折
+      const pil=B(L*.14,150,L*.72,330,450,130,MAT.linen(0xffffff));
+      pil.rotation.x=-.1;
+      break; }
+    case 'desk': case 'table':
+      B(-10,-10,L+20,Dep+20,h-40,40,MAT.oak);
+      for (const u of [30,L-90]) B(u,20,60,Dep-40,0,h-40,MAT.oak);
+      if (L>1800) B(L/2-30,20,60,Dep-40,0,h-40,MAT.oak);
+      break;
+    case 'shelf': {
+      const cols=det.columns||2, rows=det.rows||4;
+      B(0,0,26,Dep,0,h,MAT.oak); B(L-26,0,26,Dep,0,h,MAT.oak);
+      B(0,0,L,18,0,h,MAT.oak);
+      for (let c=1;c<cols;c++) B(c*L/cols-11,0,22,Dep,0,h,MAT.oak);
+      for (let r=0;r<=rows;r++) B(0,0,L,Dep,Math.min(r*h/rows,h-26),26,MAT.oak);
+      for (let c=0;c<cols;c++) for (let r=0;r<rows;r++){    // 书
+        let u=c*L/cols+50; const end=(c+1)*L/cols-60;
+        while (u<end-30){ if (rnd()<.16){ u+=70+rnd()*90; continue; }
+          const bw=22+rnd()*26, bh=h/rows*(.55+rnd()*.28);
+          B(u,Dep-210,bw,170,r*h/rows+26,bh,M({color:BOOKS[Math.floor(rnd()*BOOKS.length)],roughness:.85}));
+          u+=bw+4; } }
+      break; }
+    case 'chair':
+      B(20,Dep*.18,L-40,Dep*.78,440,70,MAT.linen(0xaebbc9));
+      const back=B(20,0,L-40,70,480,h-480,MAT.linen(0xaebbc9)); back.rotation.x=.07;
+      for (const [u,v] of [[40,60],[L-80,60],[40,Dep-100],[L-80,Dep-100]]) C(u+20,v+20,17,0,450,MAT.bronze);
+      break;
+    case 'counter': case 'island': cabinet(MAT.walnut,MAT.walnut,true); break;
+    case 'upper_cabinet': cabinet(MAT.cream,MAT.cream,false); break;
+    case 'wardrobe': cabinet(MAT.cream,MAT.cream,false); break;
+    case 'tv_stand': case 'vanity': cabinet(MAT.oak,MAT.oak,f.kind==='vanity'); break;
+    case 'fridge':
+      B(0,0,L,Dep,0,h,MAT.steel);
+      B(L/2-4,Dep-8,8,10,h*.32,h*.68,MAT.black);
+      B(0,Dep-8,L,10,h*.32,8,MAT.black);
+      for (const s of [-1,1]) B(L/2+s*60-9,Dep+14,18,18,h*.45,520,MAT.chrome);
+      break;
+    case 'sink':
+      B(0,0,L,Dep,-170,180,MAT.steel);
+      B(45,45,L-90,Dep-90,-30,34,M({color:0x6e7276,roughness:.3,metalness:.7}));
+      C(L/2,45,24,0,300,MAT.chrome);                       // 龙头
+      const spout=cyl(g,.014,m(240),MAT.chrome,flip*m(0),m(300),m(45+120-Dep/2));
+      spout.rotation.x=Math.PI/2;
+      C(L/2,270,14,210,90,MAT.chrome);
+      break;
+    case 'stove': {
+      B(0,0,L,Dep,0,24,MAT.black);
+      const n=det.burners||2;
+      for (let i=0;i<n;i++){ const u=(i+.5)*L/n;
+        C(u,Dep/2,135,24,16,M({color:0x1c1c1f,roughness:.6}));
+        C(u,Dep/2,58,40,18,MAT.steel);
+        for (const a of [0,Math.PI/2]){ const bar=B(u-150,Dep/2-11,300,22,52,16,MAT.black); bar.rotation.y=a; } }
+      break; }
+    case 'sofa':
+      B(0,0,L,Dep,0,420,MAT.linen(0xc4c9c0));
+      B(0,0,L,210,0,h,MAT.linen(0xb7beb2));
+      for (const u of [0,L-190]) B(u,0,190,Dep,0,640,MAT.linen(0xb7beb2));
+      for (let i=0;i<3;i++) B(210+i*(L-420)/3+8,230,(L-420)/3-16,Dep-260,420,110,MAT.linen(0xccd1c6));
+      break;
+    case 'washer':
+      B(0,0,L,Dep,0,h,MAT.white);
+      const drum=cyl(g,m(L*.3),.03,MAT.black,0,m(h*.52),m(Dep/2),36); drum.rotation.x=Math.PI/2;
+      break;
+    case 'toilet':
+      B(0,0,L,170,380,h-380,MAT.white);
+      const bowl=new THREE.Mesh(new THREE.SphereGeometry(m(L*.42),24,16),MAT.white);
+      bowl.scale.set(1,.62,Dep/L*1.15); bowl.position.set(0,m(330),m(Dep*.12));
+      bowl.castShadow=true; g.add(bowl);
+      break;
+    case 'shower':
+      B(0,0,L,Dep,0,60,MAT.stone);
+      B(0,Dep-12,L,12,0,2000,MAT.glass); B(L-12,0,12,Dep,0,2000,MAT.glass);
+      C(120,120,14,900,1100,MAT.chrome); C(120,120,110,1980,26,MAT.chrome);
+      break;
+    default:
+      B(0,0,L,Dep,0,h,MAT.oak);
+  }
+  room.add(g); tag(g,infoOf(f));
+  return g;
+}
+for (const f of ROOM.furniture||[]) furnitureGroup(f);
+
+/* ---------- 尺寸标注 ---------- */
+const dims=new THREE.Group(); dims.visible=false; scene.add(dims);
+function textSprite(txt,red=false){
+  const c=document.createElement('canvas'); const g=c.getContext('2d');
+  g.font='600 44px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  c.width=Math.ceil(g.measureText(txt).width)+36; c.height=68;
+  const x=c.getContext('2d');
+  x.fillStyle='rgba(255,255,255,.95)'; x.beginPath(); x.roundRect(2,2,c.width-4,64,14); x.fill();
+  x.font='600 44px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  x.fillStyle=red?'#b91c1c':'#27272a'; x.textAlign='center'; x.textBaseline='middle';
+  x.fillText(txt,c.width/2,36);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false}));
+  s.scale.set(c.width/68*.17,.17,1); s.renderOrder=9; return s;
+}
+function dimLine(a,b,txt,red=false){
+  const mat=M({color:red?0xb91c1c:0x3f3f46,roughness:1});
+  const dir=b.clone().sub(a), len=dir.length();
+  const o=new THREE.Mesh(new THREE.CylinderGeometry(.006,.006,len,6),mat);
+  o.position.copy(a).add(b).multiplyScalar(.5);
+  o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize()); dims.add(o);
+  for (const p of [a,b]){ const tick=new THREE.Mesh(new THREE.CylinderGeometry(.006,.006,.14,6),mat);
+    tick.position.copy(p); dims.add(tick); }
+  const s=textSprite(txt,red); s.position.copy(a).add(b).multiplyScalar(.5); s.position.y+=.13; dims.add(s);
+}
+{
+  const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+  for (const chain of ROOM.dimension_chains||[]){
+    let at=chain.start||0;
+    for (const seg of chain.segments){
+      const a=at, b=at+seg.value; at=b;
+      const red=seg.status==='assumed';
+      const txt=`${seg.value}`+(seg.value<300?' 待确认':'');
+      if (chain.axis==='x') dimLine(V(mx(a),.02,mz(-T-420)),V(mx(b),.02,mz(-T-420)),txt,red);
+      else dimLine(V(mx(W+T+420),.02,mz(a)),V(mx(W+T+420),.02,mz(b)),txt,red);
+    }
+  }
+  dimLine(V(mx(-T-420),0,mz(D)),V(mx(-T-420),m(H),mz(D)),`层高 ${H}`,(R.assumed_fields||[]).includes('height'));
+}
+
+/* ---------- 光照 / 昼夜 ---------- */
+const sun=new THREE.DirectionalLight(0xfff1dc,2.6);
+sun.position.set(4.5,6.5,-5); sun.castShadow=true;
+sun.shadow.mapSize.set(innerWidth<760?1024:2048, innerWidth<760?1024:2048);
+Object.assign(sun.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:1,far:20});
+sun.shadow.bias=-.0004; scene.add(sun);
+const sky=new THREE.HemisphereLight(0xdfe9f2,0xb8a88e,.85); scene.add(sky);
+const warm=new THREE.PointLight(0xffd9a0,0,7,1.6); warm.position.set(0,m(H)-.35,0); scene.add(warm);
+const fill=new THREE.DirectionalLight(0xffffff,.5); fill.position.set(-4,5,6); scene.add(fill);
+let nightT=0, nightTarget=0;
+function applyLight(t){
+  sun.intensity=2.6-2.35*t; sun.color.setHex(t>.5?0x9db4d6:0xfff1dc);
+  sky.intensity=.85-.6*t; fill.intensity=.5-.38*t; warm.intensity=14*t;
+  scene.background.setHex(0xe6e1d6).lerp(new THREE.Color(0x232830),t);
+  scene.fog.color.copy(scene.background);
+  renderer.toneMappingExposure=1.12-.1*t;
+  for (const g of ceilGlow) g.emissiveIntensity=.06+1.1*t;
+}
+applyLight(0);
+
+/* ---------- 相机：轨道 + 第一人称（手写，不依赖 addons） ---------- */
+const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
+const span=Math.max(m(W),m(D));
+function orbitFrom(pos,tgt,fov){ const d=pos.clone().sub(tgt), r=d.length();
+  return {t:tgt.clone(),r,theta:Math.atan2(d.x,d.z),phi:Math.acos(THREE.MathUtils.clamp(d.y/r,-1,1)),fov}; }
+/* 门口视角：站在门洞内侧看向房间中心偏对面 */
+const doorO=(ROOM.openings||[]).find(o=>o.type==='sliding_door'||o.type==='door');
+function doorPose(){
+  if (!doorO) return {p:V3(0,1.6,mz(200)), yaw:Math.PI};
+  const c=doorO.offset+doorO.width*(doorO.type==='sliding_door'?((doorO.active_panel??0)+.5)/(doorO.panels||2):.5);
+  const inset=260;
+  return { south:{p:V3(mx(c),1.62,mz(inset)),yaw:Math.PI},
+           north:{p:V3(mx(c),1.62,mz(D-inset)),yaw:0},
+           west:{p:V3(mx(inset),1.62,mz(c)),yaw:-Math.PI/2},
+           east:{p:V3(mx(W-inset),1.62,mz(c)),yaw:Math.PI/2} }[doorO.wall];
+}
+const dp=doorPose();
+const VIEWS={
+  home: orbitFrom(V3(span*1.05,span*1.0,span*1.3), V3(0,.35,-.1), 40),
+  door: orbitFrom(dp.p, V3(-dp.p.x*.35,.95,-dp.p.z*.35), 66),   /* 朝房间中心再过去一点，别对着冰箱 */
+  top:  orbitFrom(V3(.01,span*2.6,.7), V3(0,0,.1), 38),
+};
+let mode='orbit';
+const clone=o=>({t:o.t.clone(),r:o.r,theta:o.theta,phi:o.phi,fov:o.fov});
+let cur=clone(VIEWS.home), goal=clone(VIEWS.home);
+function setOrbit(o,instant=false){
+  goal=clone(o);
+  while(goal.theta-cur.theta>Math.PI) goal.theta-=Math.PI*2;
+  while(goal.theta-cur.theta<-Math.PI) goal.theta+=Math.PI*2;
+  if (instant) cur=clone(goal);
+}
+const walk={p:dp.p.clone(),yaw:dp.yaw,pitch:-.05};
+const keys=new Set(); let joy={x:0,y:0};
+
+const el=renderer.domElement, pointers=new Map();
+let dragDist=0,lastPinch=0,downAt=0;
+el.addEventListener('pointerdown',e=>{ el.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button}); dragDist=0; downAt=performance.now(); });
+el.addEventListener('pointermove',e=>{
+  const p=pointers.get(e.pointerId); if(!p) return;
+  const dx=e.clientX-p.x, dy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
+  dragDist+=Math.abs(dx)+Math.abs(dy);
+  if (pointers.size===2){
+    const [a,b]=[...pointers.values()]; const d=Math.hypot(a.x-b.x,a.y-b.y);
+    if (lastPinch && mode==='orbit') goal.r=THREE.MathUtils.clamp(goal.r*lastPinch/d,1.2,18);
+    lastPinch=d; return;
+  }
+  if (mode==='walk'){ walk.yaw-=dx*.0042; walk.pitch=THREE.MathUtils.clamp(walk.pitch-dy*.0035,-1.1,1.1); return; }
+  if (p.b===2){ const s=goal.r*.0012;
+    const right=V3(Math.cos(cur.theta),0,-Math.sin(cur.theta));
+    goal.t.addScaledVector(right,-dx*s); goal.t.y=THREE.MathUtils.clamp(goal.t.y+dy*s,0,2.4); return; }
+  goal.theta-=dx*.0052; goal.phi=THREE.MathUtils.clamp(goal.phi-dy*.0042,.08,1.52);
+});
+const endPointer=e=>{
+  if (pointers.size===1 && dragDist<7 && performance.now()-downAt<400) pick(e);
+  pointers.delete(e.pointerId); lastPinch=0;
+};
+el.addEventListener('pointerup',endPointer); el.addEventListener('pointercancel',e=>pointers.delete(e.pointerId));
+el.addEventListener('contextmenu',e=>e.preventDefault());
+el.addEventListener('wheel',e=>{ e.preventDefault();
+  if (mode==='orbit') goal.r=THREE.MathUtils.clamp(goal.r*(1+Math.sign(e.deltaY)*.09),1.2,18);
+  else moveWalk(0,-Math.sign(e.deltaY)*.3); },{passive:false});
+el.addEventListener('dblclick',()=>{ if(mode==='orbit') goView('home'); });
+addEventListener('keydown',e=>keys.add(e.key.toLowerCase()));
+addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+
+/* 摇杆 */
+{
+  const stick=document.getElementById('stick'), nub=document.getElementById('nub'); let id=null;
+  const set=e=>{ const r=stick.getBoundingClientRect();
+    let x=(e.clientX-r.left-r.width/2)/(r.width/2), y=(e.clientY-r.top-r.height/2)/(r.height/2);
+    const l=Math.hypot(x,y); if(l>1){x/=l;y/=l;} joy={x,y};
+    nub.style.transform=`translate(${x*34}px,${y*34}px)`; };
+  stick.addEventListener('pointerdown',e=>{id=e.pointerId;stick.setPointerCapture(id);set(e);e.stopPropagation();});
+  stick.addEventListener('pointermove',e=>{ if(e.pointerId===id) set(e); });
+  const off=()=>{id=null;joy={x:0,y:0};nub.style.transform='';};
+  stick.addEventListener('pointerup',off); stick.addEventListener('pointercancel',off);
+}
+/* 走动碰撞：留在房间里，别穿过家具。台面以上的柜子不挡人 */
+const solids=(ROOM.furniture||[]).filter(f=>(f.elevation||0)<1400 && (f.elevation||0)+(f.height||750)>500);
+function moveWalk(strafe,fwd){
+  const s=Math.sin(walk.yaw), c=Math.cos(walk.yaw);
+  walk.p.x += (s*fwd + c*strafe); walk.p.z += (c*fwd - s*strafe);
+  const r=.19;
+  walk.p.x=THREE.MathUtils.clamp(walk.p.x, mx(0)+r, mx(W)-r);
+  walk.p.z=THREE.MathUtils.clamp(walk.p.z, mz(D)+r, mz(0)-r);
+  for (const f of solids){
+    const x1=mx(f.x)-r, x2=mx(f.x+f.width)+r, z1=mz(f.y+f.depth)-r, z2=mz(f.y)+r;
+    if (walk.p.x>x1&&walk.p.x<x2&&walk.p.z>z1&&walk.p.z<z2){
+      const push=[[walk.p.x-x1,'x',x1],[x2-walk.p.x,'x',x2],[walk.p.z-z1,'z',z1],[z2-walk.p.z,'z',z2]]
+        .sort((a,b)=>a[0]-b[0])[0];
+      walk.p[push[1]]=push[2];
+    }
+  }
+}
+
+/* 点选看尺寸 */
+const ray=new THREE.Raycaster(); let infoTimer;
+function pick(e){
+  const n=new THREE.Vector2(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight)*2+1);
+  ray.setFromCamera(n,camera);
+  const hit=ray.intersectObjects(pickables.filter(o=>o.visible&&o.material.opacity>.5),false)[0];
+  const info=document.getElementById('info');
+  if (!hit){ info.classList.remove('show'); return; }
+  const i=hit.object.userData.info;
+  info.innerHTML=`<h2>${i.name}</h2><div class="sz">${i.size}</div>${i.note?`<p>${i.note}</p>`:''}`;
+  info.classList.add('show');
+  clearTimeout(infoTimer); infoTimer=setTimeout(()=>info.classList.remove('show'),7000);
+}
+
+/* ---------- UI ---------- */
+const $=s=>document.querySelector(s);
+document.getElementById('t1').textContent=`${ROOM.name} · 装修后效果`;
+document.getElementById('t2').textContent=
+  `${W} × ${D} mm`+(ROOM.style?.description?` · ${ROOM.style.description}`:'')
+  +((ROOM.open_questions||[]).some(q=>!q.resolved)?' · 含待确认项':'');
+const bar=document.getElementById('bar');
+const btn=(label,fn,cls='',view='')=>{ const b=document.createElement('button');
+  b.textContent=label; if(cls)b.className=cls; if(view)b.dataset.view=view; b.onclick=()=>fn(b); bar.appendChild(b); return b; };
+const sep=()=>{ const d=document.createElement('div'); d.className='sep'; bar.appendChild(d); };
+function goView(name,instant=false){
+  mode='orbit'; document.body.classList.remove('walking');
+  walkBtn.classList.remove('on'); walkBtn.textContent='走进去';
+  document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('on',b.dataset.view===name));
+  $('#mode').textContent='拖动旋转 · 双指缩放 · 点家具看尺寸';
+  setOrbit(VIEWS[name],instant);
+}
+btn('全景',()=>goView('home'),'on','home');
+btn('门口',()=>goView('door'),'','door');
+btn('俯视',()=>goView('top'),'','top');
+sep();
+const walkBtn=btn('走进去',b=>{
+  if (mode==='walk'){ goView('home'); return; }
+  mode='walk'; document.body.classList.add('walking');
+  walk.p.copy(dp.p); walk.yaw=dp.yaw; walk.pitch=-.05; toggleDoors(true);
+  b.classList.add('on'); b.textContent='退出漫游';
+  document.querySelectorAll('[data-view]').forEach(x=>x.classList.remove('on'));
+  $('#mode').textContent=matchMedia('(pointer:coarse)').matches?'左下摇杆走动 · 拖动屏幕转头':'W A S D 走动 · 拖动鼠标转头';
+},'walk');
+sep();
+let doorT=0, doorTarget=0, doorBtn=null;
+function toggleDoors(force){
+  doorTarget=force===true?1:(doorTarget?0:1);
+  if (doorBtn){ doorBtn.classList.toggle('on',!!doorTarget); doorBtn.textContent=doorTarget?'关门':'开门'; }
+}
+if (doors.length) doorBtn=btn('开门',()=>toggleDoors());
+btn('尺寸',b=>{ dims.visible=!dims.visible; b.classList.toggle('on',dims.visible); });
+btn('夜晚',b=>{ nightTarget=nightTarget?0:1; b.classList.toggle('on',!!nightTarget);
+  b.textContent=nightTarget?'白天':'夜晚'; });
+btn('截图',()=>{ /* 效果图的布局底图：先摆好视角再点这个 */
+  renderer.render(scene,camera);
+  renderer.domElement.toBlob(blob=>{ const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob); a.download=`${ROOM.slug||'room'}-3d.png`; a.click(); });
+});
+
+if (qs.get('dims')) dims.visible=true;
+if (qs.get('door')){ toggleDoors(true); doorT=1; doors.forEach(d=>d.set(1)); }
+if (qs.get('night')){ nightTarget=1; nightT=1; applyLight(1); }
+if (VIEWS[qs.get('view')]) goView(qs.get('view'),true);
+if (qs.get('walk')) walkBtn.click();
+if (qs.has('yaw')) walk.yaw=+qs.get('yaw');
+if (qs.has('x')) walk.p.x=+qs.get('x');
+if (qs.has('z')) walk.p.z=+qs.get('z');
+
+/* ---------- 主循环 ---------- */
+let prev=performance.now(), first=true;
+const fovFor=b=>Math.min(88,b+(camera.aspect<1?(1-camera.aspect)*42:0));
+function tick(now){
+  if (!qs.get('still')) requestAnimationFrame(tick);
+  const dt=Math.min(.05,(now-prev)/1000); prev=now;
+  if (mode==='walk'){
+    let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0)-joy.y;
+    let s=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0)+joy.x;
+    const l=Math.hypot(f,s); if(l>1){f/=l;s/=l;}
+    if (l>.02) moveWalk(s*1.05*dt,f*1.05*dt);
+    camera.position.lerp(walk.p,1-Math.pow(.0001,dt));
+    camera.fov=fovFor(68);
+    camera.lookAt(walk.p.x+Math.sin(walk.yaw)*Math.cos(walk.pitch),
+                  walk.p.y+Math.sin(walk.pitch),
+                  walk.p.z+Math.cos(walk.yaw)*Math.cos(walk.pitch));
+  } else {
+    const k=qs.get('still')?1:1-Math.pow(.002,dt);
+    cur.t.lerp(goal.t,k);
+    for (const f of ['r','theta','phi','fov']) cur[f]+=(goal[f]-cur[f])*k;
+    camera.position.set(
+      cur.t.x+cur.r*Math.sin(cur.phi)*Math.sin(cur.theta),
+      cur.t.y+cur.r*Math.cos(cur.phi),
+      cur.t.z+cur.r*Math.sin(cur.phi)*Math.cos(cur.theta));
+    camera.fov=fovFor(cur.fov); camera.lookAt(cur.t);
+  }
+  camera.updateProjectionMatrix();
+  doorT+=(doorTarget-doorT)*Math.min(1,dt*3.2); doors.forEach(d=>d.set(doorT));
+  if (Math.abs(nightTarget-nightT)>.001){ nightT+=(nightTarget-nightT)*Math.min(1,dt*2.4); applyLight(nightT); }
+  /* 剖切：相机在房间外时挡视线的墙淡出，走进去全部恢复 */
+  const p=camera.position;
+  const inside=p.x>mx(0)-.12&&p.x<mx(W)+.12&&p.z>mz(D)-.12&&p.z<mz(0)+.12;
+  for (const f of fadeGroups){
+    const target=(!inside&&f.test(p))?0:1;
+    f.t=qs.get('still')?target:f.t+(target-f.t)*.16;
+    for (const e of f.mats){ e.m.opacity=e.o*f.t; e.m.depthWrite=f.t<.97?false:e.dw; }
+    f.g.visible=f.t>.02;
+  }
+  ceiling.visible=p.y<m(H)-.45&&inside;
+  renderer.render(scene,camera);
+  if (first){ first=false; window.__ready=true;
+    const l=document.getElementById('load'); l.style.transition='opacity .5s'; l.style.opacity=0;
+    setTimeout(()=>l.remove(),550); }
+}
+requestAnimationFrame(tick);
+addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+</script>
+</body>
+</html>
