@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# 生成物：工具随时能重新出，别进仓库（images/ 里的是文档截图，例外）
+out/
+work/
+*.dxf
+*.pdf
+
+# 客户资料永远不进仓库
+clients/
+*.heic
+*.HEIC
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

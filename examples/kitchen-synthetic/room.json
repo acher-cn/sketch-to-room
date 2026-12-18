@@ -1,0 +1,241 @@
+{
+  "confirmation": {
+    "status": "pending"
+  },
+  "dimension_chains": [
+    {
+      "axis": "x",
+      "id": "width",
+      "label": "总宽",
+      "segments": [
+        {
+          "label": "西侧地柜",
+          "value": 600
+        },
+        {
+          "label": "西通道",
+          "value": 900
+        },
+        {
+          "label": "岛台",
+          "value": 1400
+        },
+        {
+          "label": "东通道",
+          "value": 900
+        }
+      ],
+      "total": 3800
+    },
+    {
+      "axis": "y",
+      "id": "depth",
+      "label": "进深",
+      "segments": [
+        {
+          "label": "南通道",
+          "value": 900
+        },
+        {
+          "label": "岛台",
+          "value": 800
+        },
+        {
+          "label": "操作通道",
+          "value": 900
+        },
+        {
+          "label": "北侧地柜",
+          "value": 600
+        }
+      ],
+      "total": 3200
+    }
+  ],
+  "furniture": [
+    {
+      "depth": 600,
+      "detail": {
+        "doors": 4,
+        "drawers": 1
+      },
+      "facing": "south",
+      "height": 900,
+      "id": "counter-north",
+      "kind": "counter",
+      "label": "地柜",
+      "note": "四扇门加一组抽屉。效果图验收时就数这个数",
+      "width": 3100,
+      "x": 0,
+      "y": 2600
+    },
+    {
+      "depth": 1200,
+      "detail": {
+        "doors": 2
+      },
+      "facing": "east",
+      "height": 900,
+      "id": "counter-west",
+      "kind": "counter",
+      "label": "地柜",
+      "width": 600,
+      "x": 0,
+      "y": 1400
+    },
+    {
+      "depth": 350,
+      "detail": {
+        "doors": 2
+      },
+      "elevation": 1550,
+      "facing": "south",
+      "height": 800,
+      "id": "upper-north-east",
+      "kind": "upper_cabinet",
+      "label": "吊柜",
+      "note": "窗上不做吊柜，只做窗东侧一段",
+      "width": 700,
+      "x": 2400,
+      "y": 2850
+    },
+    {
+      "depth": 1200,
+      "detail": {
+        "doors": 3
+      },
+      "elevation": 1550,
+      "facing": "east",
+      "height": 800,
+      "id": "upper-west",
+      "kind": "upper_cabinet",
+      "label": "吊柜",
+      "width": 350,
+      "x": 0,
+      "y": 1400
+    },
+    {
+      "depth": 800,
+      "detail": {
+        "doors": 3
+      },
+      "facing": "south",
+      "height": 920,
+      "id": "island",
+      "kind": "island",
+      "label": "岛台",
+      "width": 1400,
+      "x": 1500,
+      "y": 900
+    },
+    {
+      "depth": 700,
+      "facing": "south",
+      "height": 1900,
+      "id": "fridge",
+      "kind": "fridge",
+      "label": "冰箱",
+      "width": 700,
+      "x": 3100,
+      "y": 2500
+    },
+    {
+      "depth": 440,
+      "elevation": 900,
+      "facing": "south",
+      "height": 30,
+      "id": "sink",
+      "kind": "sink",
+      "label": "水槽",
+      "width": 800,
+      "x": 1250,
+      "y": 2680
+    },
+    {
+      "depth": 440,
+      "detail": {
+        "burners": 2
+      },
+      "elevation": 900,
+      "facing": "south",
+      "height": 30,
+      "id": "stove",
+      "kind": "stove",
+      "label": "灶具",
+      "width": 760,
+      "x": 150,
+      "y": 2680
+    }
+  ],
+  "name": "L 型厨房（合成例子）",
+  "notes": [
+    "合成例子，仅用于验证工具链。"
+  ],
+  "open_questions": [
+    {
+      "affects": [
+        "stove",
+        "upper-west"
+      ],
+      "assumed_value": "未画烟机",
+      "id": "q-hood",
+      "question": "烟机是侧吸还是顶吸？灶在西端，烟道位置确认了吗？"
+    }
+  ],
+  "openings": [
+    {
+      "height": 1300,
+      "id": "window-north",
+      "label": "窗户",
+      "note": "水槽对窗，窗台 1100 高于台面 900",
+      "offset": 900,
+      "sill": 1100,
+      "type": "window",
+      "wall": "north",
+      "width": 1500
+    },
+    {
+      "detail": {
+        "swing": "inward-east"
+      },
+      "height": 2100,
+      "id": "door-south",
+      "label": "厨房门",
+      "offset": 3000,
+      "sill": 0,
+      "type": "door",
+      "wall": "south",
+      "width": 800
+    }
+  ],
+  "room": {
+    "assumed_fields": [],
+    "depth": 3200,
+    "height": 2700,
+    "wall_thickness": 100,
+    "width": 3800
+  },
+  "schema_version": 1,
+  "slug": "kitchen-synthetic",
+  "source": {
+    "kind": "synthetic",
+    "note": "编的例子，不对应任何真实客户。存在的意义是证明工具不是只会画那一间卧室：L 型橱柜、岛台、吊柜、水槽灶具、平开门都和卧室不一样。尺寸链故意写得能对账，你可以改坏一个数看校验器怎么拦你。"
+  },
+  "spaces": [
+    {
+      "depth": 900,
+      "id": "work-aisle",
+      "kind": "aisle",
+      "label": "操作通道 900",
+      "width": 2500,
+      "x": 600,
+      "y": 1700
+    }
+  ],
+  "style": {
+    "description": "奶白地砖，胡桃木地柜，奶油白吊柜，白色石英石台面",
+    "floor": "tile",
+    "wall_color": "#f4f1ea"
+  },
+  "unit": "mm"
+}

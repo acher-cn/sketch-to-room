@@ -1,0 +1,247 @@
+{
+  "confirmation": {
+    "status": "pending"
+  },
+  "dimension_chains": [
+    {
+      "axis": "x",
+      "id": "width",
+      "label": "总宽",
+      "segments": [
+        {
+          "label": "西床",
+          "value": 1100
+        },
+        {
+          "label": "过道",
+          "value": 900
+        },
+        {
+          "label": "东床",
+          "value": 1100
+        }
+      ],
+      "total": 3100
+    },
+    {
+      "axis": "y",
+      "id": "depth",
+      "label": "进深",
+      "segments": [
+        {
+          "label": "床长",
+          "value": 2000
+        },
+        {
+          "label": "床头与书桌间隙",
+          "note": "草图在床头和书桌之间写了 120，没写是量到哪两条边。先按床头板外沿到书桌前沿的净空理解，请客户确认",
+          "status": "assumed",
+          "value": 120
+        },
+        {
+          "label": "书桌深",
+          "value": 530
+        }
+      ],
+      "total": 2650
+    }
+  ],
+  "furniture": [
+    {
+      "depth": 2000,
+      "facing": "south",
+      "height": 450,
+      "id": "bed-west",
+      "kind": "bed",
+      "label": "床",
+      "note": "床头靠北（书桌一头），床尾抵南侧推拉门。床头板是否含在 2000 内待确认",
+      "width": 1100,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "depth": 2000,
+      "facing": "south",
+      "height": 450,
+      "id": "bed-east",
+      "kind": "bed",
+      "label": "床",
+      "width": 1100,
+      "x": 2000,
+      "y": 0
+    },
+    {
+      "depth": 530,
+      "facing": "south",
+      "height": 750,
+      "id": "desk",
+      "kind": "desk",
+      "label": "通长书桌",
+      "width": 3100,
+      "x": 0,
+      "y": 2120
+    },
+    {
+      "depth": 280,
+      "detail": {
+        "columns": 2,
+        "rows": 4
+      },
+      "elevation": 750,
+      "facing": "south",
+      "height": 1350,
+      "id": "shelf-west",
+      "kind": "shelf",
+      "label": "书架",
+      "note": "草图两端画了书架没标尺寸。按桌面以上 800 宽、280 深、1350 高推断，是否到顶待确认",
+      "status": "assumed",
+      "width": 800,
+      "x": 0,
+      "y": 2370
+    },
+    {
+      "depth": 280,
+      "detail": {
+        "columns": 2,
+        "rows": 4
+      },
+      "elevation": 750,
+      "facing": "south",
+      "height": 1350,
+      "id": "shelf-east",
+      "kind": "shelf",
+      "label": "书架",
+      "note": "同西侧书架",
+      "status": "assumed",
+      "width": 800,
+      "x": 2300,
+      "y": 2370
+    },
+    {
+      "depth": 460,
+      "facing": "north",
+      "height": 850,
+      "id": "chair",
+      "kind": "chair",
+      "label": "坐椅",
+      "note": "示意位置，用来验算椅子拉出后过道还剩多少（椅深按 460 估）",
+      "status": "assumed",
+      "width": 460,
+      "x": 1320,
+      "y": 1620
+    }
+  ],
+  "name": "北卧室",
+  "notes": [
+    "标注尺寸全部照草图，未标注的按常规推断绘制，施工前请现场复尺。",
+    "本图为方案确认图，不替代工厂拆单图。"
+  ],
+  "open_questions": [
+    {
+      "affects": [
+        "desk",
+        "bed-west",
+        "bed-east"
+      ],
+      "assumed_value": "净空 120",
+      "id": "q-gap",
+      "question": "120 是否为床头与书桌之间的净空？"
+    },
+    {
+      "affects": [
+        "window-north",
+        "shelf-west",
+        "shelf-east"
+      ],
+      "assumed_value": "1400 居中，窗台 900",
+      "id": "q-window",
+      "question": "窗户宽度与窗台高度？"
+    },
+    {
+      "affects": [
+        "shelf-west",
+        "shelf-east"
+      ],
+      "assumed_value": "800×280，桌面以上 1350",
+      "id": "q-shelf",
+      "question": "书架进深和高度，是否做到顶？"
+    },
+    {
+      "affects": [
+        "sliding-south"
+      ],
+      "assumed_value": "墙厚 100，层高 2700，门高 2300",
+      "id": "q-beam",
+      "question": "墙厚、层高、上梁或降梁的高度？"
+    },
+    {
+      "affects": [
+        "bed-west",
+        "bed-east"
+      ],
+      "assumed_value": "含在内",
+      "id": "q-headboard",
+      "question": "床头板是否含在床长 2000 内？"
+    }
+  ],
+  "openings": [
+    {
+      "height": 1450,
+      "id": "window-north",
+      "label": "窗户",
+      "note": "草图画了窗但没标窗宽和窗台高。先按 1400 居中、窗台 900 推断，书架正好压住窗两侧，窗宽一变书架就得改",
+      "offset": 850,
+      "sill": 900,
+      "status": "assumed",
+      "type": "window",
+      "wall": "north",
+      "width": 1400
+    },
+    {
+      "active_panel": 1,
+      "height": 2300,
+      "id": "sliding-south",
+      "label": "三扇推拉门",
+      "note": "通宽三扇均分，约 1033/扇，走中间扇。带上梁，客户说也可降梁；门高 2300、上梁 400 是推断",
+      "offset": 0,
+      "panels": 3,
+      "sill": 0,
+      "type": "sliding_door",
+      "wall": "south",
+      "width": 3100
+    }
+  ],
+  "room": {
+    "assumed_fields": [
+      "height",
+      "wall_thickness"
+    ],
+    "depth": 2650,
+    "height": 2700,
+    "wall_thickness": 100,
+    "width": 3100
+  },
+  "schema_version": 1,
+  "slug": "north-bedroom",
+  "source": {
+    "kind": "real-desensitized",
+    "note": "真实案例脱敏：客户手绘草图照片不进仓库，这里只留草图上标注的尺寸和布局，没有姓名、地址、户型图。草图标了的数是 confirmed，没标的按常规推断并标 assumed，推断依据写在 note 里。"
+  },
+  "spaces": [
+    {
+      "depth": 2120,
+      "id": "aisle",
+      "kind": "aisle",
+      "label": "过道 900",
+      "width": 900,
+      "x": 1100,
+      "y": 0
+    }
+  ],
+  "style": {
+    "description": "原木色地板，奶白墙，橡木家具，蓝灰床品",
+    "floor": "oak",
+    "wall_color": "#f2ede4"
+  },
+  "unit": "mm"
+}
