@@ -13,7 +13,7 @@
 用法（无头，不需要显卡；EEVEE 在无头环境通常死在 libEGL，所以默认 Cycles CPU）：
     blender -b --factory-startup -noaudio --python blender/render_room.py -- \
         --room examples/north-bedroom/room.json --out out/blender.png
-    可选：--view door|diag|south|home  --width 1600  --samples 128  --blend out/room.blend
+    可选：--view door|diag|south|home|axo  --width 1600  --samples 128  --blend out/room.blend
 """
 import argparse, json, math, random, sys
 from pathlib import Path
@@ -25,7 +25,7 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 ap = argparse.ArgumentParser()
 ap.add_argument("--room", required=True)
 ap.add_argument("--out", required=True)
-ap.add_argument("--view", default="door", choices=["door", "diag", "south", "home"])
+ap.add_argument("--view", default="door", choices=["door", "diag", "south", "home", "axo"])
 ap.add_argument("--width", type=int, default=1600)
 ap.add_argument("--samples", type=int, default=128)
 ap.add_argument("--blend", default="")
@@ -444,6 +444,10 @@ VIEWS = {
     "south": dict(loc=(0, Y(D - 25), 1.85), tgt=(0, Y(0), 0.95), fov=75, hide=[]),
     "home": dict(loc=(X(W) + 2.6, Y(0) - 3.0, 3.2), tgt=(0, 0, 0.35), fov=42,
                  hide=["south", "east", "ceiling"]),
+    # 俯视轴测（娃娃屋）：三视角里的布局图，跟查看器 ?view=axo 同机位同剖切，
+    # 方便底图、渲染、AI 重绘三张叠着比。机位按房间跨度缩放，不是写死北卧室
+    "axo": dict(loc=(max(m(W), m(D)) * 1.10, -max(m(W), m(D)) * 1.32, max(m(W), m(D)) * 1.94),
+                tgt=(0, 0.1, 0), fov=36, hide=["south", "east", "ceiling"], ratio=3 / 4),
 }
 v = VIEWS[args.view]
 for g in v["hide"]:
@@ -482,7 +486,7 @@ scene.cycles.sample_clamp_indirect = 4.0
 scene.cycles.caustics_reflective = False
 scene.cycles.caustics_refractive = False
 scene.render.resolution_x = args.width
-scene.render.resolution_y = round(args.width * 2 / 3)
+scene.render.resolution_y = round(args.width * v.get("ratio", 2 / 3))
 scene.render.resolution_percentage = 100
 scene.view_settings.view_transform = 'AgX'
 scene.view_settings.look = 'AgX - Medium High Contrast'

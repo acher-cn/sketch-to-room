@@ -15,7 +15,7 @@
   发给客户请发 https 链接。微信内置浏览器能开：只用 WebGL，不用 importmap，
   像素比封顶 2，阴影按设备降档。
 
-  URL 参数：?view=home|door|top &dims=1 &night=1 &door=1 &ui=0 &still=1
+  URL 参数：?view=home|door|entry|top|axo &dims=1 &night=1 &door=1 &ui=0 &still=1
   ui=0+still=1 是给截图用的：效果图的布局底图就这么截。
 -->
 <style>
@@ -504,10 +504,23 @@ function doorPose(){
            east:{p:V3(mx(W-inset),1.62,mz(c)),yaw:Math.PI/2} }[doorO.wall];
 }
 const dp=doorPose();
+/* 入口视角：站在门对面回头看门。三视角里讲动线的那张——门扇、通道正对哪条过道，
+   主视角和轴测都看不见（轴测里门墙正好被剖切淡出）。机位按门在哪面墙自动站 */
+function entryPose(){
+  if (!doorO) return V3(0,1.85,mz(D-25));
+  const c=doorO.offset+doorO.width*(doorO.type==='sliding_door'?((doorO.active_panel??0)+.5)/(doorO.panels||2):.5);
+  return { south:V3(mx(c),1.85,mz(D-25)), north:V3(mx(c),1.85,mz(25)),
+           west:V3(mx(W-25),1.85,mz(c)), east:V3(mx(25),1.85,mz(c)) }[doorO.wall];
+}
+const ep=entryPose();
 const VIEWS={
   home: orbitFrom(V3(span*1.05,span*1.0,span*1.3), V3(0,.35,-.1), 40),
   door: orbitFrom(dp.p, V3(-dp.p.x*.35,.95,-dp.p.z*.35), 66),   /* 朝房间中心再过去一点，别对着冰箱 */
+  entry: orbitFrom(ep, V3(dp.p.x,.95,dp.p.z), 66),
   top:  orbitFrom(V3(.01,span*2.6,.7), V3(0,0,.1), 38),
+  /* 俯视轴测（娃娃屋）：高角度斜俯视，天花隐藏、朝相机两面墙自动淡出。
+     三视角里的布局图就用它；正俯视 top 窗会像天窗，只适合读数。只走 URL，不占按钮栏 */
+  axo:  orbitFrom(V3(span*1.10,span*1.94,span*1.32), V3(0,0,-.1), 36),
   dims: orbitFrom(V3(.58,span*2.75,span*1.0), V3(.58,0,.30), 38),  /* 近俯视：南墙淡出，两条尺寸链和房间同框，竖屏也裁不掉 */
 };
 const clone=o=>({t:o.t.clone(),r:o.r,theta:o.theta,phi:o.phi,fov:o.fov});

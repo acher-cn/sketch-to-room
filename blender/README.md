@@ -11,7 +11,8 @@ blender -b --factory-startup -noaudio --python blender/render_room.py -- \
 ```
 
 - `--view door`（门口朝窗，默认）、`diag`（斜角）、`south`（窗边朝门，看推拉门）、
-  `home`（剖切全景）
+  `home`（剖切全景）、`axo`（俯视轴测娃娃屋，跟查看器 `?view=axo` 同机位）。
+  三视角默认 door + south 一类反向机位 + axo，规矩在 AGENT.md 6.3
 - `--width 1280 --samples 44` 是无显卡时的实用档；`--blend out/room.blend` 顺手存场景
 
 ## 三条路线怎么分工
