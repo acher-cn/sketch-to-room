@@ -98,6 +98,15 @@ def do_plan(args, room, rep, out):
         print(f"预览图  {png}（发给客户确认就发这张）")
     else:
         print("没装 PyMuPDF，跳过 PNG：pip install pymupdf", file=sys.stderr)
+    if getattr(args, "social", False):
+        spdf = out / f"{slug}-平面图-社交版.pdf"
+        Plan(room, rep, social=True).render(spdf)
+        spng = out / f"{slug}-平面图-社交版.png"
+        if write_png(spdf, spng, dpi=144):
+            spdf.unlink()
+            print(f"社交版  {spng}（1:1 方图，只留真实尺寸，待确认和交底文本都删了）")
+        else:
+            print(f"社交版  {spdf}（没装 PyMuPDF，没转 PNG）", file=sys.stderr)
     dxf = out / f"{slug}-平面图.dxf"
     write_dxf(room, dxf)
     print(f"CAD     {dxf}（1:1 mm，分图层）")
@@ -180,6 +189,8 @@ def main(argv=None):
         s.add_argument("--style", default="", help="效果图风格描述（默认用 JSON 里的）")
         s.add_argument("--paper", choices=["auto", "a4", "a3"], default="auto",
                        help="平面图纸张。默认单间房 A4、全屋或大户型 A3")
+        s.add_argument("--social", action="store_true",
+                       help="另外出一张社交版平面图：1:1 方图，保留真实尺寸，删待确认和交底文本")
     args = p.parse_args(argv)
 
     if args.cmd == "tools":

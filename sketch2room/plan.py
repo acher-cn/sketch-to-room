@@ -54,6 +54,12 @@ PAPERS = {
                ox=44, oy=40, side_y=136, door_main=58, door_sub=80, bar_y=132,
                tb_y=42, tb_h=66, north=12),
 }
+# 社交版不是把交付图裁一刀。交付图是给客户交底的：待确认清单、方案稿红字、
+# 长备注都得在。社交图是在信息流里被人扫一眼的，只留房间、家具、真实尺寸
+# 和必要的名头，过程性文本全删。1:1 方图，字号按信息流小图定。
+SOCIAL = dict(dim=18, furn=18, sub=13, lab=15, main=16, note=13, call=15,
+              title=30, subt=14.5, gap=42, dim_y0=30, dim_x0=56, dim_x0_slide=74,
+              pad_t=30, frame=0, door_main=48, door_sub=62, north=12)
 
 
 def choose_paper(room, paper="auto"):
@@ -105,9 +111,9 @@ def _register_fonts():
 
 
 class Plan:
-    def __init__(self, room, report, draft=True, paper="auto"):
+    def __init__(self, room, report, draft=True, paper="auto", social=False):
         from reportlab.lib.colors import HexColor, white
-        self.room, self.report, self.draft = room, report, draft
+        self.room, self.report, self.draft, self.social = room, report, draft, social
         self.font = _register_fonts()
         # CID 兜底只有一档；真字体才有 Medium/Semibold
         self.fmed = "CJK-Medium" if self.font == "CJK" else self.font
@@ -124,8 +130,9 @@ class Plan:
         r = room["room"]
         self.W, self.D, self.t = r["width"], r["depth"], r.get("wall_thickness", 100)
         self.paper = choose_paper(room, paper)
-        P = self.P = PAPERS[self.paper]
-        self.PW, self.PH = P["w"] * 72 / 25.4, P["h"] * 72 / 25.4  # 横向
+        P = self.P = SOCIAL if social else PAPERS[self.paper]
+        # 社交版 600x600pt 方图（144dpi 出 1200px）；交付版按纸张横向
+        self.PW, self.PH = (600, 600) if social else (P["w"] * 72 / 25.4, P["h"] * 72 / 25.4)
         # 图幅分配：右侧给侧栏（字大了侧栏就得宽，不然一行断三次），
         # 标注占的地方按固定 pt 算——尺寸线和文字不随比例缩，房间缩了它们不缩
         chains = room.get("dimension_chains") or []
@@ -140,7 +147,11 @@ class Plan:
         self.dim_x0 = P["dim_x0_slide"] if sliding_s else P["dim_x0"]
         self.pad_b = self.dim_x0 + nx * P["gap"] + 14  # 门标注+尺寸链+总长
         self.pad_t = P["pad_t"]  # 窗标注
-        avail_w, avail_h = self.PW - P["side"] - P["avail_dx"], self.PH - P["avail_dy"]
+        if social:
+            self.pad_r = P["dim_y0"] + ny * P["gap"] + 26  # 没侧栏，右侧只给尺寸链
+            avail_w, avail_h = self.PW - 36, self.PH - 104  # 顶部留名头
+        else:
+            avail_w, avail_h = self.PW - P["side"] - P["avail_dx"], self.PH - P["avail_dy"]
         self.scale = next((sc for sc in SCALES
                            if (self.W + 2 * self.t) * (72 / 25.4) / sc + self.pad_r + 10 <= avail_w
                            and (self.D + 2 * self.t) * (72 / 25.4) / sc + self.pad_t + self.pad_b <= avail_h),
@@ -148,8 +159,9 @@ class Plan:
         self.S = (72 / 25.4) / self.scale
         total_w = (self.W + 2 * self.t) * self.S + self.pad_r + 10
         total_h = (self.D + 2 * self.t) * self.S + self.pad_t + self.pad_b
-        self.OX = P["ox"] + max(0, (avail_w - total_w) / 2) + 10 + self.t * self.S
-        self.OY = P["oy"] + max(0, (avail_h - total_h) / 2) + self.pad_b + self.t * self.S
+        ox, oy = (18, 14) if social else (P["ox"], P["oy"])
+        self.OX = ox + max(0, (avail_w - total_w) / 2) + 10 + self.t * self.S
+        self.OY = oy + max(0, (avail_h - total_h) / 2) + self.pad_b + self.t * self.S
 
     # 坐标：JSON 里 x 西->东、y 南->北，单位 mm；PDF y 向上，正好同向
     def X(self, x):
@@ -329,8 +341,9 @@ class Plan:
         if min(w, d) * self.S < 20 or max(w, d) * self.S < 40:
             return  # 太小就别挤，侧栏和 JSON 里都有
         assumed = f.get("status") == "assumed"
-        label = f.get("label", f["id"]) + ("（待确认）" if assumed and f["kind"] in ("shelf", "upper_cabinet") else "")
-        col = self.RED if assumed and f["kind"] in ("shelf", "upper_cabinet") else self.INK
+        mark = assumed and not self.social  # 社交版不挂过程标记，推断件干脆不标数
+        label = f.get("label", f["id"]) + ("（待确认）" if mark and f["kind"] in ("shelf", "upper_cabinet") else "")
+        col = self.RED if mark and f["kind"] in ("shelf", "upper_cabinet") else self.INK
         from reportlab.pdfbase import pdfmetrics
         # 字号先按 14.5，装不进家具宽度才往下收，下限 11——再小手机上就是灰点
         def fit(text, room_pt, size=None, font=None):
@@ -347,7 +360,7 @@ class Plan:
             self.c.setFillColor(col)
             self.c.setFont(self.fmed, size)
             self.c.drawCentredString(0, 4, label)
-            if w * self.S > 46:  # 宽度够才放尺寸副行，窄柜子只留名字
+            if w * self.S > 46 and not (self.social and assumed):  # 宽度够才放尺寸副行
                 self.c.setFont(self.font, self.P["sub"])
                 self.c.setFillColor(self.Z5)
                 self.c.drawCentredString(0, -13, sub)
@@ -357,7 +370,7 @@ class Plan:
             size = fit(label, w * self.S - 8)
             # 尺寸副行只给够高的大件（床、书桌、岛台）。书架、椅子这类小件
             # 硬塞两行字，字就压在家具边线上，数在侧栏和待确认里都有
-            show_sub = d * self.S >= 50 and min(w, d) * self.S >= 44
+            show_sub = d * self.S >= 50 and min(w, d) * self.S >= 44 and not (self.social and assumed)
             self.text_pt(lx, ly + (4 if show_sub else -size * .35), label, size, col, font=self.fmed)
             if show_sub:
                 self.text_pt(lx, ly - 15, sub, self.P["sub"], self.Z5)
@@ -392,12 +405,15 @@ class Plan:
                     self.line(off + w / 2, by, off + w / 2, by + bh, self.INK, .7)
                 else:
                     self.line(bx, off + w / 2, bx + bw, off + w / 2, self.INK, .7)
-                label = o.get("label", "窗") + ("（窗宽待确认）" if o.get("status") == "assumed" else f" {w:.0f}")
+                if self.social:  # 窗宽是推断就只写名字，别把猜的数发出去
+                    label = o.get("label", "窗") + ("" if o.get("status") == "assumed" else f" {w:.0f}")
+                else:
+                    label = o.get("label", "窗") + ("（窗宽待确认）" if o.get("status") == "assumed" else f" {w:.0f}")
                 pos = {"north": (self.X(off + w / 2), self.Y(self.D + t) + 13),
                        "south": (self.X(off + w / 2), self.Y(-t) - 24),
                        "west": (self.X(-t) - 10, self.Y(off + w / 2)),
                        "east": (self.X(self.W + t) + 10, self.Y(off + w / 2))}[wall]
-                self.text_pt(*pos, label, self.P["lab"], self.RED if o.get("status") == "assumed" else self.Z5,
+                self.text_pt(*pos, label, self.P["lab"], self.RED if o.get("status") == "assumed" and not self.social else self.Z5,
                              align={"west": "r", "east": "l"}.get(wall, "c"), font=self.fmed)
             elif o["type"] == "sliding_door":
                 self._sliding(o)
@@ -474,10 +490,10 @@ class Plan:
         self.text_pt(self.X((px0 + px1) / 2), label_y, f"通道 {px1 - px0:.0f}",
                      self.P["lab"], HexColor("#4c6b42"), font=self.fmed)
         name = panel_zh(p, active, wall)
-        beam = "（带上梁，也可降梁）" if "上梁" in (o.get("note") or "") else ""
+        beam = "" if self.social else ("（带上梁，也可降梁）" if "上梁" in (o.get("note") or "") else "")
         main = f"{o.get('label', '推拉门')}，走{name}{beam}"
         self.text_pt(self.X(off + w / 2), self.Y(wy) + out * self.P["door_main"], main, self.P["main"], self.ACC, font=self.fmed)
-        if aisle and px1 - px0 < pw - 20:  # 洞口比过道宽：点明净宽受家具夹着
+        if aisle and px1 - px0 < pw - 20 and not self.social:  # 交付版点明净宽；社交版通道带已经画出来了
             blocked = (pw - (px1 - px0)) / 2
             sub = (f"通道正对 {aisle['width']:.0f} 过道，通行净宽 {px1 - px0:.0f}，"
                    f"{name}两边各约 {blocked:.0f} 被床尾挡住")
@@ -527,7 +543,7 @@ class Plan:
                     pts.append(at)
                 narrow = [i for i, seg in enumerate(segs) if seg["value"] * self.S < 42]
                 labels = ["" if i in narrow else f"{seg['value']:.0f}" for i, seg in enumerate(segs)]
-                reds = {i for i, seg in enumerate(segs) if seg.get("status") == "assumed"}
+                reds = set() if self.social else {i for i, seg in enumerate(segs) if seg.get("status") == "assumed"}
                 last = n == len(mine) - 1 and len(segs) > 1
                 if axis == "x":
                     y = self.Y(-self.t) - self.dim_x0 - n * self.P["gap"]
@@ -540,7 +556,7 @@ class Plan:
                         self._dim("x", y - self.P["gap"], [pts[0], pts[-1]], [f"{pts[-1] - pts[0]:.0f}"], set())
                     for i in narrow:
                         mid = self.X((pts[i] + pts[i + 1]) / 2)
-                        red = segs[i].get("status") == "assumed"
+                        red = segs[i].get("status") == "assumed" and not self.social
                         self.c.setStrokeColor(self.RED if red else self.Z5); self.c.setLineWidth(.7)
                         self.c.line(mid, y, mid + 30, y - 22)
                         self.text_pt(mid + 36, y - 26,
@@ -557,7 +573,7 @@ class Plan:
                         self._dim("y", x + self.P["gap"], [pts[0], pts[-1]], [f"{pts[-1] - pts[0]:.0f}"], set())
                     for i in narrow:
                         mid = self.Y((pts[i] + pts[i + 1]) / 2)
-                        red = segs[i].get("status") == "assumed"
+                        red = segs[i].get("status") == "assumed" and not self.social
                         self.c.setStrokeColor(self.RED if red else self.Z5); self.c.setLineWidth(.7)
                         self.c.line(x, mid, x + 16, mid)
                         # 引出字垫白底压在总长线旁，线断一小截没关系，数读得清要紧。
@@ -679,6 +695,23 @@ class Plan:
                 self.label_furniture(f)
         self.draw_dims()
 
+        if self.social:
+            c.setFillColor(self.INK)
+            c.setFont(self.fbold, self.P["title"])
+            c.drawString(30, self.PH - 48, f"{self.room['name']}平面图")
+            c.setFont(self.font, self.P["subt"])
+            c.setFillColor(self.Z5)
+            c.drawString(30, self.PH - 74,
+                         f"内空 {W:.0f} × {D:.0f}  /  单位 mm  /  比例 1:{self.scale}")
+            nx, ny = self.PW - 52, self.PH - 46
+            c.setStrokeColor(self.INK); c.setLineWidth(.8); c.circle(nx, ny, 18)
+            p = c.beginPath()
+            p.moveTo(nx, ny + 16); p.lineTo(nx - 5, ny - 4); p.lineTo(nx, ny)
+            p.lineTo(nx + 5, ny - 4); p.close()
+            c.setFillColor(self.INK); c.drawPath(p, stroke=0, fill=1)
+            c.setFont(self.fmed, self.P["north"]); c.drawCentredString(nx, ny - 16, "北")
+            c.showPage(); c.save()
+            return self.scale
         c.setStrokeColor(self.INK)
         c.setLineWidth(1.2)
         fr = self.P["frame"]
