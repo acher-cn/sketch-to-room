@@ -21,6 +21,20 @@ KINDS = {
     "toilet", "shower", "vanity", "tv_stand", "generic",
 }
 WALLS = ("north", "south", "east", "west")
+
+
+def panel_zh(panels, active, wall="south"):
+    """活动扇用行业说法，不用「第 2 扇」这种要数的说法。客户说的是走中间扇，
+    图上和报告里就写走中间扇，数扇数是机器的事。"""
+    if panels == 3 and active == 1:
+        return "中间扇"
+    if panels == 2:
+        return ("西扇" if active == 0 else "东扇") if wall in ("north", "south") else ("南扇" if active == 0 else "北扇")
+    if active == 0:
+        return "西扇" if wall in ("north", "south") else "南扇"
+    if active == panels - 1:
+        return "东扇" if wall in ("north", "south") else "北扇"
+    return "中间扇"
 FACING = ("north", "south", "east", "west")
 STATUSES = ("confirmed", "assumed")
 
@@ -198,7 +212,7 @@ def validate(room: dict) -> Report:
                 rep.errors.append(f"{where}.panels={p} 不合理")
             if not (0 <= a < p):
                 rep.errors.append(f"{where}.active_panel={a} 不在 0..{p - 1}")
-            rep.checks.append(f"{o.get('label', where)}：{p} 扇均分，每扇 {w / p:.0f} mm，走第 {a + 1} 扇")
+            rep.checks.append(f"{o.get('label', where)}：{p} 扇均分，每扇 {w / p:.0f} mm，走{panel_zh(p, a, wall)}")
 
     # ---- 尺寸链：本仓库的硬门槛 ----
     edges = {"x": {0, W}, "y": {0, D}}

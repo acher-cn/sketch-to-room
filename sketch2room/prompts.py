@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+from .model import panel_zh
+
 WALL_ZH = {"north": "北墙", "south": "南墙", "east": "东墙", "west": "西墙"}
 KIND_ZH = {"bed": "床", "desk": "书桌", "shelf": "书架", "chair": "椅子", "counter": "地柜",
            "island": "岛台", "upper_cabinet": "吊柜", "wardrobe": "衣柜", "fridge": "冰箱",
@@ -37,7 +39,7 @@ def countable(room: dict) -> list[str]:
             items.append(f"「{f.get('label', f['id'])}」({f['id']}) {det['columns']} 列 × {det.get('rows', '?')} 层")
     for o in room.get("openings") or []:
         if o["type"] == "sliding_door":
-            items.append(f"{WALL_ZH[o['wall']]}推拉门 {o.get('panels', 2)} 扇，走第 {(o.get('active_panel', 0)) + 1} 扇")
+            items.append(f"{WALL_ZH[o['wall']]}推拉门 {o.get('panels', 2)} 扇，走{panel_zh(o.get('panels', 2), o.get('active_panel', 0), o['wall'])}")
         elif o["type"] == "window":
             items.append(f"{WALL_ZH[o['wall']]}窗户 1 扇（宽 {o['width']}，窗台 {o.get('sill', 900)}）"
                          + ("，窗宽待确认" if o.get("status") == "assumed" else ""))
