@@ -65,6 +65,26 @@ python3 -m http.server 8000 --directory out/north-bedroom   # 看 3D
 `file://` 双击打不开 3D，浏览器会拦 ES module。这不是 bug，README 和生成的文件头里
 都写了：本地起静态服务，发客户发 https 链接。
 
+## 用 Codex 在自己电脑上跑（不会软件也能用）
+
+这套东西不绑任何一个 Agent，Codex 打开仓库就能接手，入口是根目录的
+`AGENTS.md`，它会自己读。你要做的就三件：
+
+1. **装三个软件**：Blender 官方版、Python、MiSans 字体（可选）。
+   Blender 的界面你一次都不用打开，装好放那儿就行，Codex 写脚本控制它，
+   有独显会自动用独显渲染。
+2. **让它先跑一遍北卧室例子**，平面图、3D、Blender 渲染各出一张。
+   例子通了，说明你这台机器环境没问题，后面出岔子就知道是新房间数据的问题。
+3. **发草图，用大白话聊。** 它读图、验算、出平面图，然后把图发回来问你
+   几个草图上没有的数（窗宽、层高这类）。细调也一样说人话：
+   「过道再宽一点」「柜子换原木色」，尺寸类的修改它会重新验算，
+   尺寸链加不平会停下来问你，不会自己悄悄缩掉一样东西。
+
+只有 AI 重绘效果图那一步换了模型，提示词和验收照用，核对门槛第一次
+要按新模型重校；没绘图 API 也能拿作业单去聊天产品手动做。
+安装命令（Windows 和 Mac 分开写的）、第一次验证长什么样、常见坑，
+全在 [`docs/codex.md`](docs/codex.md)。
+
 ## 你需要提供什么
 
 1. **图**。手绘草图照片最好，尺寸标得越全越好；没有草图就给现场照片加几个关键量尺。
@@ -77,12 +97,16 @@ python3 -m http.server 8000 --directory out/north-bedroom   # 看 3D
 ## 仓库结构
 
 ```
-AGENT.md                    给 Agent 的操作手册：环境、顺序、禁区
+AGENTS.md                   Codex 入口：指向 AGENT.md，加 Codex 专属事项和细调约定
+AGENT.md                    给 Agent 的操作手册：环境、顺序、禁区（规矩的唯一真相源）
 .agents/skills/sketch-to-room/
   SKILL.md                  完整工作流和判断依据
   PROMPTS.md                 可直接复用的提示词（读图、确认、效果图）
+docs/codex.md               自己电脑上装通这套流程：安装、第一次验证、排坑表
 docs/room-json.md           房间 JSON 格式，逐字段说明
-sketch2room/                工具：校验、平面图、效果图作业单、命令行
+docs/style-card.md          效果图风格卡和重绘核对门槛
+blender/                    Blender Cycles 渲染脚本，几何全部来自 JSON
+sketch2room/                工具：校验、平面图、效果图作业单、找 Blender、命令行
 viewer/viewer.html          3D 查看器模板（生成时把 JSON 注入进去）
 examples/                   北卧室（脱敏）+ 合成厨房
 tests/                      校验门槛的回归测试

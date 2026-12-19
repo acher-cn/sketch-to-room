@@ -10,10 +10,17 @@
 家具的占地、高度、格数、扇数都读 JSON；床品褶皱、书的颜色、窗外楼群
 是软装示意，不在 JSON 里，别拿它们当交付承诺。
 
-用法（无头，不需要显卡；EEVEE 在无头环境通常死在 libEGL，所以默认 Cycles CPU）：
+用法（一般别直接跑这个脚本，`run.py blender` 会自己找到 Blender 并先校验 JSON）：
     blender -b --factory-startup -noaudio --python blender/render_room.py -- \
         --room examples/north-bedroom/room.json --out out/blender.png
-    可选：--view door|diag|south|home|axo  --width 1600  --samples 128  --blend out/room.blend
+    可选：--view door|diag|south|home|axo  --width 1600  --samples 128
+          --device auto|cpu|gpu  --blend out/room.blend
+
+渲染设备默认 auto：有独显就用独显（OptiX/CUDA/HIP/Metal 依次试），
+没有才退 CPU。第一版写死 CPU 是因为它生在一台没显卡的云机器上，
+把那行原样搬到有独显的电脑上，等于白白慢十倍，而且没人会发现，
+只会以为 Blender 本来就这么慢。EEVEE 在无头环境通常死在 libEGL，
+所以不管什么设备都走 Cycles。
 """
 import argparse, json, math, random, sys
 from pathlib import Path
@@ -30,6 +37,8 @@ ap.add_argument("--width", type=int, default=1600)
 ap.add_argument("--samples", type=int, default=128)
 ap.add_argument("--blend", default="")
 ap.add_argument("--seed", type=int, default=11)
+ap.add_argument("--device", default="auto", choices=["auto", "cpu", "gpu"],
+                help="auto 有独显用独显、没有退 CPU；gpu 找不到独显就报错，不悄悄变慢")
 args = ap.parse_args(argv)
 
 ROOM = json.loads(Path(args.room).read_text(encoding="utf-8"))
@@ -461,8 +470,41 @@ scene.collection.objects.link(cam); scene.camera = cam
 aim(cam, v["tgt"])
 
 # ---------------------------------------------------------------- 渲染
+def pick_device(want):
+    """选 Cycles 设备，并把实际用的那张卡打印出来。
+
+    --factory-startup 下偏好设置是空的，界面里勾没勾独显都不算数，
+    必须在这里自己枚举。顺序有讲究：NVIDIA 先 OptiX（快一截）再 CUDA，
+    AMD 是 HIP，Apple 是 Metal，Intel 是 oneAPI。某个后端在这台机器上
+    不存在时，赋值直接抛 TypeError，枚举是动态生成的，只能真试。
+    """
+    if want == "cpu":
+        print("[render_room] device=CPU（--device cpu 指定的）")
+        return 'CPU'
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    for backend in ('OPTIX', 'CUDA', 'HIP', 'METAL', 'ONEAPI'):
+        try:
+            prefs.compute_device_type = backend
+        except TypeError:
+            continue
+        prefs.get_devices()
+        gpus = [d for d in prefs.devices if d.type != 'CPU']
+        if not gpus:
+            continue
+        for d in prefs.devices:
+            # CPU 和 GPU 一起上通常拖后腿，慢的那块分到的砖会让整张图等它
+            d.use = d in gpus
+        print(f"[render_room] device=GPU {backend}：{'、'.join(d.name for d in gpus)}")
+        return 'GPU'
+    if want == "gpu":
+        sys.exit("[render_room] --device gpu，但 Cycles 没枚举到任何独显。"
+                 "先查驱动是不是官方最新版（Windows 更新自带的驱动常缺 CUDA/OptiX），"
+                 "笔记本还要确认 Blender 没被系统指定到核显。想先出图就用 --device auto。")
+    print("[render_room] device=CPU（没枚举到独显；有独显却看到这行，先查官方驱动）")
+    return 'CPU'
+
 scene.render.engine = 'CYCLES'
-scene.cycles.device = 'CPU'
+scene.cycles.device = pick_device(args.device)
 scene.cycles.samples = args.samples
 # Debian/Ubuntu 的 blender 包没编降噪器（denoiser 枚举是空的），官方包才有。
 # 没降噪就得把 samples 开到 256 以上，室内图才不噪；有降噪 128 就够。

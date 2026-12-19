@@ -6,14 +6,21 @@
 不在 JSON 里。
 
 ```bash
-blender -b --factory-startup -noaudio --python blender/render_room.py -- \
-    --room examples/north-bedroom/room.json --out out/blender.png
+python run.py blender examples/north-bedroom/room.json --view door
 ```
+
+别直接跑渲染脚本。`run.py blender` 会自己找到 Blender 本体
+（Windows 官方安装器不进 PATH，Mac 的躲在 .app 里，路径探测在
+`sketch2room/blender.py`），而且**先过尺寸链校验再渲染**——
+直接跑脚本能绕过门槛，一张几何精确但数据错了的图比不出图更危险。
+`--dry-run` 只校验并打印将要跑的命令。安装和排坑看 `docs/codex.md`。
 
 - `--view door`（门口朝窗，默认）、`diag`（斜角）、`south`（窗边朝门，看推拉门）、
   `home`（剖切全景）、`axo`（俯视轴测娃娃屋，跟查看器 `?view=axo` 同机位）。
   三视角默认 door + south 一类反向机位 + axo，规矩在 AGENT.md 6.3
 - `--width 1280 --samples 44` 是无显卡时的实用档；`--blend out/room.blend` 顺手存场景
+- `--device auto`（默认）有独显用独显，OptiX/CUDA/HIP/Metal 依次试，没有才退 CPU。
+  输出里 `device=` 那行写明实际用的卡；有独显却打印 CPU，先查官方驱动
 
 ## 三条路线怎么分工
 

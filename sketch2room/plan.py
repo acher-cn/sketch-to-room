@@ -23,9 +23,22 @@ from pathlib import Path
 
 from .model import panel_zh, wall_segments
 
-_MISANS_DIRS = ["~/.fonts", "~/.local/share/fonts", "~/Library/Fonts",
-                "/usr/share/fonts/truetype/misans", "/usr/share/fonts/MiSans",
-                "C:/Windows/Fonts"]
+def _misans_dirs(env=None):
+    """各平台装字体的默认位置。Windows 最容易漏：右键「安装」装的是当前用户，
+    落在 %LOCALAPPDATA%\\Microsoft\\Windows\\Fonts，不是 C:\\Windows\\Fonts，
+    只查后者的话，人明明装了 MiSans，工具还报告没找到。"""
+    env = os.environ if env is None else env
+    dirs = ["~/.fonts", "~/.local/share/fonts", "~/Library/Fonts",
+            "/usr/share/fonts/truetype/misans", "/usr/share/fonts/MiSans",
+            "/Library/Fonts"]
+    if env.get("LOCALAPPDATA"):
+        dirs.append(str(Path(env["LOCALAPPDATA"]) / "Microsoft" / "Windows" / "Fonts"))
+    windir = env.get("WINDIR") or env.get("SystemRoot")
+    dirs.append(str(Path(windir) / "Fonts") if windir else "C:/Windows/Fonts")
+    return dirs
+
+
+_MISANS_DIRS = _misans_dirs()
 FONT_CANDIDATES = [
     os.environ.get("SKETCH2ROOM_FONT", ""),
     *[os.path.expanduser(f"{d}/MiSans-Regular.ttf") for d in _MISANS_DIRS],

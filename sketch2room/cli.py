@@ -148,6 +148,61 @@ def do_prompts(args, room, rep, out):
     return path
 
 
+def find_browser():
+    """无头截图用的浏览器。Windows 和 Mac 的 Chrome/Edge 默认都不进 PATH，
+    只 which 的话，自检会在装了浏览器的机器上报告没找到。"""
+    import os
+    for name in ("chromium", "google-chrome", "chrome", "msedge", "chromium-browser"):
+        if shutil.which(name):
+            return shutil.which(name)
+    roots = [os.environ.get(v, "") for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")]
+    guesses = [Path(r) / p for r in roots if r for p in (
+        r"Google\Chrome\Application\chrome.exe",
+        r"Microsoft\Edge\Application\msedge.exe")]
+    guesses += [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+                Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+                Path("/Applications/Chromium.app/Contents/MacOS/Chromium")]
+    return next((str(p) for p in guesses if p.is_file()), None)
+
+
+def cmd_blender(args):
+    """Blender 渲染。先校验再渲染：直接跑 blender/render_room.py 会绕过
+    尺寸链门槛，一张几何精确但数据错了的图，比不出图更危险。"""
+    import subprocess
+
+    from .blender import BlenderNotFound, find_blender, render_command
+    room, rep = _load_or_die(args.room)
+    print(rep.render(f"{room.get('name')}"))
+    out = Path(args.out) if args.out else (
+        Path("out") / (room.get("slug") or "room") / f"blender-{args.view}.png")
+    try:
+        blender = find_blender()
+    except BlenderNotFound as e:
+        if not args.dry_run:
+            print(str(e), file=sys.stderr)
+            return 1
+        blender = Path("blender")
+        print(f"（本机还没找到 Blender，下面这条命令先按 blender 写。{e}）")
+    cmd = render_command(blender, Path(args.room).resolve(), out.resolve(),
+                         view=args.view, width=args.width, samples=args.samples,
+                         device=args.device, blend=args.blend, seed=args.seed)
+    print(" ".join(f'"{c}"' if " " in c else c for c in cmd))
+    if args.dry_run:
+        return 0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # 不捕获输出：Cycles 的进度和 device= 那行要实时给人看，
+    # 渲染慢的时候，那行是判断独显到底上没上的唯一证据。
+    done = subprocess.run(cmd)
+    if done.returncode or not out.is_file():
+        print(f"渲染没成（退出码 {done.returncode}）。上面 Blender 自己打印的原因是真的，"
+              f"常见处置看 docs/codex.md 的排坑表。", file=sys.stderr)
+        return 1
+    print(f"Blender 渲染 {out}")
+    print("下一步：自己打开这张图看一遍再给人。渲染的几何来自 JSON 不会漂，"
+          "但相机挡墙、光太暗、软装穿模这类事，退出码看不出来。")
+    return 0
+
+
 def cmd_tools(args):
     """环境自检。缺什么先装什么，不要带着缺失往下走。"""
     print(f"python  {sys.version.split()[0]}")
@@ -159,9 +214,20 @@ def cmd_tools(args):
         except ImportError:
             print(f"{mod:9} 缺（{why}）")
             missing.append(mod)
-    from .plan import _register_fonts
-    print(f"中文字体  {_register_fonts()}（STSong-Light 是 reportlab 内置兜底，不装字体也能出图）")
-    print(f"浏览器    {shutil.which('chromium') or shutil.which('google-chrome') or '没找到（3D 截图需要，或者在自己浏览器里手动截图）'}")
+    try:
+        from .plan import _register_fonts
+        print(f"中文字体  {_register_fonts()}（STSong-Light 是 reportlab 内置兜底，不装字体也能出图）")
+    except ImportError:
+        # 自检是新机器上的第一条命令，依赖没装时它必须把缺什么说完，
+        # 不能自己先崩在字体那一行
+        print("中文字体  还查不了（reportlab 没装，装完依赖再跑一次自检）")
+    print(f"浏览器    {find_browser() or '没找到（3D 截图需要，或者在自己浏览器里手动截图）'}")
+    from .blender import BlenderNotFound, find_blender
+    try:
+        print(f"Blender   {find_blender()}")
+    except BlenderNotFound as e:
+        # Blender 只是三条线里的一条，缺它不该让自检整体失败
+        print(f"Blender   没找到（平面图和 3D 不受影响）。{e}")
     if missing:
         print(f"\n装一下：pip install {' '.join(missing)}")
         return 1
@@ -179,6 +245,18 @@ def main(argv=None):
     v.add_argument("--overlay", default="", help="顺手出轮廓叠图到这个路径")
     n = sub.add_parser("new", help="写一份空白房间 JSON 模板")
     n.add_argument("path")
+    b = sub.add_parser("blender", help="Blender Cycles 渲染（自己找 Blender，先校验 JSON）")
+    b.add_argument("room", help="房间 JSON 路径")
+    b.add_argument("--view", default="door", choices=["door", "diag", "south", "home", "axo"],
+                   help="机位。三视角默认 door + south + axo")
+    b.add_argument("--out", default="", help="出图路径（默认 out/<slug>/blender-<view>.png）")
+    b.add_argument("--width", type=int, default=1600)
+    b.add_argument("--samples", type=int, default=128)
+    b.add_argument("--device", default="auto", choices=["auto", "cpu", "gpu"],
+                   help="auto 有独显用独显、没有退 CPU")
+    b.add_argument("--blend", default="", help="顺手把 .blend 场景存到这个路径")
+    b.add_argument("--seed", type=int, default=11)
+    b.add_argument("--dry-run", action="store_true", help="只校验并打印将要跑的命令，不真渲染")
     for name, help_ in [("check", "只校验：尺寸链对账、出界、重叠、待确认"),
                         ("plan", "平面图 PDF + PNG + DXF"),
                         ("3d", "交互 3D HTML"),
@@ -199,6 +277,8 @@ def main(argv=None):
 
     if args.cmd == "tools":
         return cmd_tools(args)
+    if args.cmd == "blender":
+        return cmd_blender(args)
     if args.cmd == "verify":
         from .verify import render_report, verify
         m = verify(args.base, args.render, overlay=args.overlay or None)
