@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sketch2room import model  # noqa: E402
+from sketch2room.plan import choose_paper  # noqa: E402
 from sketch2room.prompts import countable, render_brief  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -177,3 +178,14 @@ class ViewerLessons(unittest.TestCase):
     def test_dims_mode_hides_decor(self):
         self.assertIn("decor.forEach(o=>o.visible=!on)", self.html)
         self.assertIn("goView(on?'dims':'home')", self.html)
+
+class Paper(unittest.TestCase):
+    def test_single_room_is_a4(self):
+        self.assertEqual(choose_paper(load("north-bedroom")), "A4")
+
+    def test_whole_home_is_a3(self):
+        room = load("north-bedroom"); room["scope"] = "whole-home"
+        self.assertEqual(choose_paper(room), "A3")
+        room = load("north-bedroom"); room["room"]["width"] = 9000
+        self.assertEqual(choose_paper(room), "A3")
+        self.assertEqual(choose_paper(room, "a4"), "A4")

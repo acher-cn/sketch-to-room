@@ -90,8 +90,9 @@ def do_plan(args, room, rep, out):
     draft = _gate(args, room)
     slug = room.get("slug") or "room"
     pdf = out / f"{slug}-平面图.pdf"
-    scale = Plan(room, rep, draft=draft).render(pdf)
-    print(f"平面图  {pdf}（1:{scale}，A3）")
+    plan = Plan(room, rep, draft=draft, paper=getattr(args, "paper", "auto"))
+    scale = plan.render(pdf)
+    print(f"平面图  {pdf}（1:{scale}，{plan.paper}）")
     png = out / f"{slug}-平面图.png"
     if write_png(pdf, png):
         print(f"预览图  {png}（发给客户确认就发这张）")
@@ -177,6 +178,8 @@ def main(argv=None):
                        help="出正式版。需要人工确认过且待确认项已清，否则拒绝")
         s.add_argument("--offline", action="store_true", help="把 three.js 下载到输出目录，3D 可离线看")
         s.add_argument("--style", default="", help="效果图风格描述（默认用 JSON 里的）")
+        s.add_argument("--paper", choices=["auto", "a4", "a3"], default="auto",
+                       help="平面图纸张。默认单间房 A4、全屋或大户型 A3")
     args = p.parse_args(argv)
 
     if args.cmd == "tools":
