@@ -518,7 +518,6 @@ function setOrbit(o,instant=false){
   while(goal.theta-cur.theta<-Math.PI) goal.theta+=Math.PI*2;
   if (instant) cur=clone(goal);
 }
-const keys=new Set(); let joy={x:0,y:0};
 
 const el=renderer.domElement, pointers=new Map();
 let dragDist=0,lastPinch=0,downAt=0;
