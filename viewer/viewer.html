@@ -15,7 +15,7 @@
   发给客户请发 https 链接。微信内置浏览器能开：只用 WebGL，不用 importmap，
   像素比封顶 2，阴影按设备降档。
 
-  URL 参数：?view=home|door|top &dims=1 &night=1 &door=1 &walk=1 &ui=0 &still=1
+  URL 参数：?view=home|door|top &dims=1 &night=1 &door=1 &ui=0 &still=1
   ui=0+still=1 是给截图用的：效果图的布局底图就这么截。
 -->
 <style>
@@ -34,30 +34,29 @@ html,body{margin:0;height:100%;overflow:hidden;background:#e8e4dc;
 #bar button{appearance:none;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;
   padding:8px 12px;border-radius:11px;cursor:pointer;white-space:nowrap}
 #bar button.on{background:#27272a;color:#fafafa}
-#bar button.walk{background:var(--acc);color:#fff;font-weight:600}
 .sep{width:1px;background:var(--line);margin:5px 3px;flex:0 0 auto}
 #info{left:12px;bottom:calc(72px + env(safe-area-inset-bottom));padding:12px 15px;max-width:290px;
   opacity:0;transition:.25s;pointer-events:none}
 #info.show{opacity:1} #info h2{margin:0 0 2px;font-size:14.5px}
 #info .sz{font-size:12.5px;color:var(--acc);font-weight:600}
 #info p{margin:4px 0 0;font-size:12px;color:var(--mut)} #info .warn{color:#b91c1c;font-weight:600}
-#stick{position:absolute;left:20px;bottom:calc(84px + env(safe-area-inset-bottom));width:112px;height:112px;border-radius:50%;
-  background:rgba(255,255,255,.35);border:1px solid rgba(255,255,255,.65);display:none;touch-action:none}
-#nub{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,.92)}
-body.walking #stick{display:block}
 #load{position:fixed;inset:0;display:grid;place-items:center;background:#ece8e0;z-index:9}
 #load div{text-align:center;color:var(--mut);font-size:13px;padding:0 28px;max-width:440px}
 #load b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
 .spin{width:26px;height:26px;margin:0 auto 14px;border:2.5px solid #d6cfc2;border-top-color:var(--acc);
   border-radius:50%;animation:s .8s linear infinite} @keyframes s{to{transform:rotate(360deg)}}
-body.no-ui .card,body.no-ui #stick{display:none!important}
+#dimsNote{left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom));
+  padding:9px 14px;font-size:12.5px;max-width:calc(100vw - 24px);text-align:center;display:none;pointer-events:none}
+#dimsNote .warn{color:#b91c1c;font-weight:600}
+body.dims #dimsNote{display:block}
+body.no-ui .card{display:none!important}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div class="card" id="title"><h1 id="t1"></h1><p id="t2"></p><p id="mode">拖动旋转 · 双指缩放 · 点家具看尺寸</p></div>
 <div class="card" id="info"></div>
-<div id="stick"><div id="nub"></div></div>
+<div class="card" id="dimsNote"></div>
 <nav class="card" id="bar"></nav>
 <div id="load"><div><div class="spin"></div><b>正在搭建房间</b><span id="loadMsg">尺寸全部来自房间 JSON…</span></div></div>
 <script>
@@ -143,6 +142,7 @@ const MAT = {
 
 /* ---------- 基础几何 ---------- */
 const room = new THREE.Group(); scene.add(room);
+const decor = [];   /* 小摆件：尺寸模式里全部藏起来，标注和装饰不同时出现 */
 const pickables = [];
 function box(parent,w,h,d,mat,x,y,z,cast=true){
   const o=new THREE.Mesh(new THREE.BoxGeometry(Math.max(w,.001),Math.max(h,.001),Math.max(d,.001)),mat);
@@ -281,7 +281,7 @@ const doors = [];   // {set(t)} 开门动画统一驱动
     o.material.transparent=true; f.mats.push({m:o.material,o:o.material.opacity??1,dw:o.material.depthWrite}); } });
 }
 
-/* 天花：走进房间才出现 */
+/* 天花：相机在房间里（门口机位）才出现 */
 const ceiling=new THREE.Group(); room.add(ceiling);
 const ceilGlow=[];
 {
@@ -341,17 +341,21 @@ function furnitureGroup(f){
       if (L>1800) B(L/2-30,20,60,Dep-40,0,h-40,MAT.oak);
       break;
     case 'shelf': {
+      /* 共面必闪（2026-12-19 真机教训，AGENT.md 6.1）：层板、立板、背板的前脸各错开，
+         书厚一点缝大一点、不做书口和装饰带——手机上没人数书脊，但闪烁一眼看见 */
       const cols=det.columns||2, rows=det.rows||4;
-      B(0,0,26,Dep,0,h,MAT.oak); B(L-26,0,26,Dep,0,h,MAT.oak);
-      B(0,0,L,18,0,h,MAT.oak);
-      for (let c=1;c<cols;c++) B(c*L/cols-11,0,22,Dep,0,h,MAT.oak);
-      for (let r=0;r<=rows;r++) B(0,0,L,Dep,Math.min(r*h/rows,h-26),26,MAT.oak);
-      for (let c=0;c<cols;c++) for (let r=0;r<rows;r++){    // 书
-        let u=c*L/cols+50; const end=(c+1)*L/cols-60;
-        while (u<end-30){ if (rnd()<.16){ u+=70+rnd()*90; continue; }
-          const bw=22+rnd()*26, bh=h/rows*(.55+rnd()*.28);
-          B(u,Dep-210,bw,170,r*h/rows+26,bh,M({color:BOOKS[Math.floor(rnd()*BOOKS.length)],roughness:.85}));
-          u+=bw+4; } }
+      B(0,0,26,Dep,0,h,MAT.oak); B(L-26,0,26,Dep,0,h,MAT.oak);          // 侧板前脸 = Dep
+      B(26,0,L-52,14,0,h,MAT.oak);                                      // 背板，夹在侧板之间
+      for (let c=1;c<cols;c++) B(c*L/cols-11,14,22,Dep-44,0,h,MAT.oak); // 立板前脸 Dep-30
+      for (let r=0;r<=rows;r++) B(26,14,L-52,Dep-34,Math.min(r*h/rows,h-26),26,MAT.oak); // 层板前脸 Dep-20
+      for (let c=0;c<cols;c++) for (let r=0;r<rows;r++){    // 书：粗、疏、颜色少
+        let u=c*L/cols+56; const end=(c+1)*L/cols-64;
+        while (u<end-40){ if (rnd()<.22){ u+=90+rnd()*110; continue; }
+          const bw=34+rnd()*26, bh=h/rows*(.55+rnd()*.24);
+          const bk=B(u,Dep-226,bw,160,r*h/rows+30,bh,
+            M({color:BOOKS[Math.floor(rnd()*BOOKS.length)],roughness:.88}));
+          bk.castShadow=false; decor.push(bk);
+          u+=bw+10; } }
       break; }
     case 'chair':
       B(20,Dep*.18,L-40,Dep*.78,440,70,MAT.linen(0xaebbc9));
@@ -426,9 +430,9 @@ function textSprite(txt,red=false){
   x.fillText(txt,c.width/2,36);
   const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
   const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false}));
-  s.scale.set(c.width/68*.17,.17,1); s.renderOrder=9; return s;
+  s.scale.set(c.width/68*.24,.24,1); s.renderOrder=9; return s;
 }
-function dimLine(a,b,txt,red=false){
+function dimLine(a,b,txt,red=false,lift=.15){
   const mat=M({color:red?0xb91c1c:0x3f3f46,roughness:1});
   const dir=b.clone().sub(a), len=dir.length();
   const o=new THREE.Mesh(new THREE.CylinderGeometry(.006,.006,len,6),mat);
@@ -436,21 +440,31 @@ function dimLine(a,b,txt,red=false){
   o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize()); dims.add(o);
   for (const p of [a,b]){ const tick=new THREE.Mesh(new THREE.CylinderGeometry(.006,.006,.14,6),mat);
     tick.position.copy(p); dims.add(tick); }
-  const s=textSprite(txt,red); s.position.copy(a).add(b).multiplyScalar(.5); s.position.y+=.13; dims.add(s);
+  const s=textSprite(txt,red); s.position.copy(a).add(b).multiplyScalar(.5); s.position.y+=lift; dims.add(s);
 }
 {
   const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+  /* 只标尺寸链：房间长宽、床、过道、进深分段都在链上。窗高、椅子这类次要数
+     在平面图和待确认清单里，3D 标注只回答「多大多宽、占多少、还剩多少」 */
+  const assumed=[];
   for (const chain of ROOM.dimension_chains||[]){
+    const segAt = chain.axis==='x' ? -T-430 : W+T+430;
+    const totAt = chain.axis==='x' ? -T-830 : W+T+830;
+    const pt=(v,at)=> chain.axis==='x' ? V(mx(v),.02,mz(at)) : V(mx(at),.02,mz(v));
     let at=chain.start||0;
     for (const seg of chain.segments){
       const a=at, b=at+seg.value; at=b;
       const red=seg.status==='assumed';
-      const txt=`${seg.value}`+(seg.value<300?' 待确认':'');
-      if (chain.axis==='x') dimLine(V(mx(a),.02,mz(-T-420)),V(mx(b),.02,mz(-T-420)),txt,red);
-      else dimLine(V(mx(W+T+420),.02,mz(a)),V(mx(W+T+420),.02,mz(b)),txt,red);
+      if (red) assumed.push(`${seg.label||seg.value} ${seg.value}`);
+      const name=(seg.label&&seg.label.length<=4)?seg.label+' ':'';
+      dimLine(pt(a,segAt),pt(b,segAt),name+seg.value,red,seg.value<300?.42:.15);
     }
+    if (chain.total) dimLine(pt(chain.start||0,totAt),pt((chain.start||0)+chain.total,totAt),
+      `${chain.label||'总长'} ${chain.total}`,false,.15);
   }
-  dimLine(V(mx(-T-420),0,mz(D)),V(mx(-T-420),m(H),mz(D)),`层高 ${H}`,(R.assumed_fields||[]).includes('height'));
+  document.getElementById('dimsNote').innerHTML =
+    (assumed.length?`<span class="warn">红字待确认：${assumed.join('、')}</span> · `:'')
+    + '下单尺寸以平面图为准';
 }
 
 /* ---------- 光照 / 昼夜 ---------- */
@@ -473,7 +487,7 @@ function applyLight(t){
 }
 applyLight(0);
 
-/* ---------- 相机：轨道 + 第一人称（手写，不依赖 addons） ---------- */
+/* ---------- 相机：轨道旋转 + 预设机位（手写，不依赖 addons。摇杆漫游 2026-12-19 砍掉） ---------- */
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
 const span=Math.max(m(W),m(D));
 function orbitFrom(pos,tgt,fov){ const d=pos.clone().sub(tgt), r=d.length();
@@ -494,8 +508,8 @@ const VIEWS={
   home: orbitFrom(V3(span*1.05,span*1.0,span*1.3), V3(0,.35,-.1), 40),
   door: orbitFrom(dp.p, V3(-dp.p.x*.35,.95,-dp.p.z*.35), 66),   /* 朝房间中心再过去一点，别对着冰箱 */
   top:  orbitFrom(V3(.01,span*2.6,.7), V3(0,0,.1), 38),
+  dims: orbitFrom(V3(.58,span*2.75,span*1.0), V3(.58,0,.30), 38),  /* 近俯视：南墙淡出，两条尺寸链和房间同框，竖屏也裁不掉 */
 };
-let mode='orbit';
 const clone=o=>({t:o.t.clone(),r:o.r,theta:o.theta,phi:o.phi,fov:o.fov});
 let cur=clone(VIEWS.home), goal=clone(VIEWS.home);
 function setOrbit(o,instant=false){
@@ -504,7 +518,6 @@ function setOrbit(o,instant=false){
   while(goal.theta-cur.theta<-Math.PI) goal.theta+=Math.PI*2;
   if (instant) cur=clone(goal);
 }
-const walk={p:dp.p.clone(),yaw:dp.yaw,pitch:-.05};
 const keys=new Set(); let joy={x:0,y:0};
 
 const el=renderer.domElement, pointers=new Map();
@@ -517,10 +530,9 @@ el.addEventListener('pointermove',e=>{
   dragDist+=Math.abs(dx)+Math.abs(dy);
   if (pointers.size===2){
     const [a,b]=[...pointers.values()]; const d=Math.hypot(a.x-b.x,a.y-b.y);
-    if (lastPinch && mode==='orbit') goal.r=THREE.MathUtils.clamp(goal.r*lastPinch/d,1.2,18);
+    if (lastPinch) goal.r=THREE.MathUtils.clamp(goal.r*lastPinch/d,1.2,18);
     lastPinch=d; return;
   }
-  if (mode==='walk'){ walk.yaw-=dx*.0042; walk.pitch=THREE.MathUtils.clamp(walk.pitch-dy*.0035,-1.1,1.1); return; }
   if (p.b===2){ const s=goal.r*.0012;
     const right=V3(Math.cos(cur.theta),0,-Math.sin(cur.theta));
     goal.t.addScaledVector(right,-dx*s); goal.t.y=THREE.MathUtils.clamp(goal.t.y+dy*s,0,2.4); return; }
@@ -533,41 +545,8 @@ const endPointer=e=>{
 el.addEventListener('pointerup',endPointer); el.addEventListener('pointercancel',e=>pointers.delete(e.pointerId));
 el.addEventListener('contextmenu',e=>e.preventDefault());
 el.addEventListener('wheel',e=>{ e.preventDefault();
-  if (mode==='orbit') goal.r=THREE.MathUtils.clamp(goal.r*(1+Math.sign(e.deltaY)*.09),1.2,18);
-  else moveWalk(0,-Math.sign(e.deltaY)*.3); },{passive:false});
-el.addEventListener('dblclick',()=>{ if(mode==='orbit') goView('home'); });
-addEventListener('keydown',e=>keys.add(e.key.toLowerCase()));
-addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-
-/* 摇杆 */
-{
-  const stick=document.getElementById('stick'), nub=document.getElementById('nub'); let id=null;
-  const set=e=>{ const r=stick.getBoundingClientRect();
-    let x=(e.clientX-r.left-r.width/2)/(r.width/2), y=(e.clientY-r.top-r.height/2)/(r.height/2);
-    const l=Math.hypot(x,y); if(l>1){x/=l;y/=l;} joy={x,y};
-    nub.style.transform=`translate(${x*34}px,${y*34}px)`; };
-  stick.addEventListener('pointerdown',e=>{id=e.pointerId;stick.setPointerCapture(id);set(e);e.stopPropagation();});
-  stick.addEventListener('pointermove',e=>{ if(e.pointerId===id) set(e); });
-  const off=()=>{id=null;joy={x:0,y:0};nub.style.transform='';};
-  stick.addEventListener('pointerup',off); stick.addEventListener('pointercancel',off);
-}
-/* 走动碰撞：留在房间里，别穿过家具。台面以上的柜子不挡人 */
-const solids=(ROOM.furniture||[]).filter(f=>(f.elevation||0)<1400 && (f.elevation||0)+(f.height||750)>500);
-function moveWalk(strafe,fwd){
-  const s=Math.sin(walk.yaw), c=Math.cos(walk.yaw);
-  walk.p.x += (s*fwd + c*strafe); walk.p.z += (c*fwd - s*strafe);
-  const r=.19;
-  walk.p.x=THREE.MathUtils.clamp(walk.p.x, mx(0)+r, mx(W)-r);
-  walk.p.z=THREE.MathUtils.clamp(walk.p.z, mz(D)+r, mz(0)-r);
-  for (const f of solids){
-    const x1=mx(f.x)-r, x2=mx(f.x+f.width)+r, z1=mz(f.y+f.depth)-r, z2=mz(f.y)+r;
-    if (walk.p.x>x1&&walk.p.x<x2&&walk.p.z>z1&&walk.p.z<z2){
-      const push=[[walk.p.x-x1,'x',x1],[x2-walk.p.x,'x',x2],[walk.p.z-z1,'z',z1],[z2-walk.p.z,'z',z2]]
-        .sort((a,b)=>a[0]-b[0])[0];
-      walk.p[push[1]]=push[2];
-    }
-  }
-}
+  goal.r=THREE.MathUtils.clamp(goal.r*(1+Math.sign(e.deltaY)*.09),1.2,18); },{passive:false});
+el.addEventListener('dblclick',()=>goView('home'));
 
 /* 点选看尺寸 */
 const ray=new THREE.Raycaster(); let infoTimer;
@@ -593,25 +572,24 @@ const bar=document.getElementById('bar');
 const btn=(label,fn,cls='',view='')=>{ const b=document.createElement('button');
   b.textContent=label; if(cls)b.className=cls; if(view)b.dataset.view=view; b.onclick=()=>fn(b); bar.appendChild(b); return b; };
 const sep=()=>{ const d=document.createElement('div'); d.className='sep'; bar.appendChild(d); };
+let dimsBtn=null;
+function setDims(on){
+  dims.visible=on; document.body.classList.toggle('dims',on);
+  decor.forEach(o=>o.visible=!on);              /* 尺寸和装饰不同时出现 */
+  if (on){ nightTarget=0; const nb=document.getElementById('bNight');
+    if (nb){ nb.classList.remove('on'); nb.textContent='夜晚'; } }
+  if (dimsBtn) dimsBtn.classList.toggle('on',on);
+}
 function goView(name,instant=false){
-  mode='orbit'; document.body.classList.remove('walking');
-  walkBtn.classList.remove('on'); walkBtn.textContent='走进去';
+  if (dims.visible && name!=='dims') setDims(false);
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('on',b.dataset.view===name));
-  $('#mode').textContent='拖动旋转 · 双指缩放 · 点家具看尺寸';
+  $('#mode').textContent = name==='dims' ? '尺寸模式 · 拖动还能转，点「全景」回去'
+                                         : '拖动旋转 · 双指缩放 · 点家具看尺寸';
   setOrbit(VIEWS[name],instant);
 }
 btn('全景',()=>goView('home'),'on','home');
 btn('门口',()=>goView('door'),'','door');
 btn('俯视',()=>goView('top'),'','top');
-sep();
-const walkBtn=btn('走进去',b=>{
-  if (mode==='walk'){ goView('home'); return; }
-  mode='walk'; document.body.classList.add('walking');
-  walk.p.copy(dp.p); walk.yaw=dp.yaw; walk.pitch=-.05; toggleDoors(true);
-  b.classList.add('on'); b.textContent='退出漫游';
-  document.querySelectorAll('[data-view]').forEach(x=>x.classList.remove('on'));
-  $('#mode').textContent=matchMedia('(pointer:coarse)').matches?'左下摇杆走动 · 拖动屏幕转头':'W A S D 走动 · 拖动鼠标转头';
-},'walk');
 sep();
 let doorT=0, doorTarget=0, doorBtn=null;
 function toggleDoors(force){
@@ -619,23 +597,16 @@ function toggleDoors(force){
   if (doorBtn){ doorBtn.classList.toggle('on',!!doorTarget); doorBtn.textContent=doorTarget?'关门':'开门'; }
 }
 if (doors.length) doorBtn=btn('开门',()=>toggleDoors());
-btn('尺寸',b=>{ dims.visible=!dims.visible; b.classList.toggle('on',dims.visible); });
-btn('夜晚',b=>{ nightTarget=nightTarget?0:1; b.classList.toggle('on',!!nightTarget);
+dimsBtn=btn('尺寸',()=>{ const on=!dims.visible; setDims(on); goView(on?'dims':'home'); });
+const nightBtn=btn('夜晚',b=>{ nightTarget=nightTarget?0:1; b.classList.toggle('on',!!nightTarget);
   b.textContent=nightTarget?'白天':'夜晚'; });
-btn('截图',()=>{ /* 效果图的布局底图：先摆好视角再点这个 */
-  renderer.render(scene,camera);
-  renderer.domElement.toBlob(blob=>{ const a=document.createElement('a');
-    a.href=URL.createObjectURL(blob); a.download=`${ROOM.slug||'room'}-3d.png`; a.click(); });
-});
+nightBtn.id='bNight';
+/* 截图按钮砍了：那是给 Agent 截效果图底图用的，走 ?view=door&ui=0&still=1，不占客户按钮栏 */
 
-if (qs.get('dims')) dims.visible=true;
+if (qs.get('dims')){ setDims(true); if(!qs.get('view')) goView('dims',true); }
 if (qs.get('door')){ toggleDoors(true); doorT=1; doors.forEach(d=>d.set(1)); }
 if (qs.get('night')){ nightTarget=1; nightT=1; applyLight(1); }
 if (VIEWS[qs.get('view')]) goView(qs.get('view'),true);
-if (qs.get('walk')) walkBtn.click();
-if (qs.has('yaw')) walk.yaw=+qs.get('yaw');
-if (qs.has('x')) walk.p.x=+qs.get('x');
-if (qs.has('z')) walk.p.z=+qs.get('z');
 
 /* ---------- 主循环 ---------- */
 let prev=performance.now(), first=true;
@@ -643,17 +614,7 @@ const fovFor=b=>Math.min(88,b+(camera.aspect<1?(1-camera.aspect)*42:0));
 function tick(now){
   if (!qs.get('still')) requestAnimationFrame(tick);
   const dt=Math.min(.05,(now-prev)/1000); prev=now;
-  if (mode==='walk'){
-    let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0)-joy.y;
-    let s=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0)+joy.x;
-    const l=Math.hypot(f,s); if(l>1){f/=l;s/=l;}
-    if (l>.02) moveWalk(s*1.05*dt,f*1.05*dt);
-    camera.position.lerp(walk.p,1-Math.pow(.0001,dt));
-    camera.fov=fovFor(68);
-    camera.lookAt(walk.p.x+Math.sin(walk.yaw)*Math.cos(walk.pitch),
-                  walk.p.y+Math.sin(walk.pitch),
-                  walk.p.z+Math.cos(walk.yaw)*Math.cos(walk.pitch));
-  } else {
+  {
     const k=qs.get('still')?1:1-Math.pow(.002,dt);
     cur.t.lerp(goal.t,k);
     for (const f of ['r','theta','phi','fov']) cur[f]+=(goal[f]-cur[f])*k;
@@ -666,7 +627,7 @@ function tick(now){
   camera.updateProjectionMatrix();
   doorT+=(doorTarget-doorT)*Math.min(1,dt*3.2); doors.forEach(d=>d.set(doorT));
   if (Math.abs(nightTarget-nightT)>.001){ nightT+=(nightTarget-nightT)*Math.min(1,dt*2.4); applyLight(nightT); }
-  /* 剖切：相机在房间外时挡视线的墙淡出，走进去全部恢复 */
+  /* 剖切：相机在房间外时挡视线的墙淡出，门口机位在房间里则全部恢复 */
   const p=camera.position;
   const inside=p.x>mx(0)-.12&&p.x<mx(W)+.12&&p.z>mz(D)-.12&&p.z<mz(0)+.12;
   for (const f of fadeGroups){
