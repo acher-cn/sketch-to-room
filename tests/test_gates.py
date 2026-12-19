@@ -163,3 +163,17 @@ class Outputs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ViewerLessons(unittest.TestCase):
+    """2026-12-19 真机反馈的回归：摇杆不许回来，书不许再做共面的书口/装饰带，
+    尺寸模式必须藏装饰。细节见 AGENT.md 6.1。"""
+    html = (ROOT / "viewer" / "viewer.html").read_text(encoding="utf-8")
+
+    def test_no_joystick_walk(self):
+        for gone in ("bWalk", "moveWalk", "joy=", "走进去',", "id=\"stick\""):
+            self.assertNotIn(gone, self.html)
+
+    def test_dims_mode_hides_decor(self):
+        self.assertIn("decor.forEach(o=>o.visible=!on)", self.html)
+        self.assertIn("goView(on?'dims':'home')", self.html)

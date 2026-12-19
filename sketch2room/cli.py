@@ -151,7 +151,7 @@ def cmd_tools(args):
             missing.append(mod)
     from .plan import _register_fonts
     print(f"中文字体  {_register_fonts()}（STSong-Light 是 reportlab 内置兜底，不装字体也能出图）")
-    print(f"浏览器    {shutil.which('chromium') or shutil.which('google-chrome') or '没找到（3D 截图需要，或者在自己浏览器里点截图按钮）'}")
+    print(f"浏览器    {shutil.which('chromium') or shutil.which('google-chrome') or '没找到（3D 截图需要，或者在自己浏览器里手动截图）'}")
     if missing:
         print(f"\n装一下：pip install {' '.join(missing)}")
         return 1

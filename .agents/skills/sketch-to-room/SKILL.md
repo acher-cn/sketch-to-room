@@ -1,6 +1,6 @@
 ---
 name: sketch-to-room
-description: Turn a hand-drawn room sketch or site photos into a dimensioned floor plan (PDF/PNG/DXF), an interactive 3D HTML the client can walk through on a phone, and a render brief with prompts and a counting checklist. Use when asked to 画平面图/出装修效果图/做3D演示 from a 草图, 照片, 户型图 or measured dimensions, or to check whether a layout actually fits. One room JSON is the single source of truth and the dimension chains must add up before anything is produced.
+description: Turn a hand-drawn room sketch or site photos into a dimensioned floor plan (PDF/PNG/DXF), an interactive 3D HTML the client can orbit on a phone, and a render brief with prompts and a counting checklist. Use when asked to 画平面图/出装修效果图/做3D演示 from a 草图, 照片, 户型图 or measured dimensions, or to check whether a layout actually fits. One room JSON is the single source of truth and the dimension chains must add up before anything is produced.
 ---
 
 # 从草图到房间：平面图定尺寸，效果图定感觉
@@ -86,9 +86,10 @@ python3 run.py check work/room.json
 DXF 是 1:1 毫米分图层，工厂能接着画。它是方案确认图，不替代拆单图，这句图上写了。
 
 **3D** `run.py 3d`。单文件 HTML，JSON 注入进去。轨道旋转、点家具看尺寸、
-开门、昼夜、尺寸开关、第一人称漫游（WASD 或手机摇杆，带碰撞，不会穿柜子）、截图按钮。
-相机在房间外时挡视线的墙自动淡出，走进去全部恢复。
-URL 参数 `?view=home|door|top &dims=1 &night=1 &door=1 &walk=1 &ui=0 &still=1`，
+全景/门口/俯视三个机位、开门、夜晚、尺寸模式。尺寸模式是独立的读数状态：
+自动切近俯视、藏小摆件、切回白天，只显示尺寸链和总长的大字数字牌。
+相机在房间外时挡视线的墙自动淡出，门口机位在房间里则全部恢复。
+URL 参数 `?view=home|door|top|dims &dims=1 &night=1 &door=1 &ui=0 &still=1`，
 截图和给客户发指定视角的链接都用得上。
 
 交付注意：`file://` 打不开（CORS），发 https 链接；CDN 不通就加 `--offline`；
