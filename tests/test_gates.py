@@ -189,3 +189,29 @@ class Paper(unittest.TestCase):
         room = load("north-bedroom"); room["room"]["width"] = 9000
         self.assertEqual(choose_paper(room), "A3")
         self.assertEqual(choose_paper(room, "a4"), "A4")
+
+class StyleAndVerify(unittest.TestCase):
+    def test_brief_carries_style_card_and_group_flow(self):
+        from sketch2room.prompts import STYLE_CARD
+        brief = render_brief(load("north-bedroom"))
+        self.assertIn(STYLE_CARD, brief)
+        self.assertIn("先只出主视角", brief)
+        self.assertIn("保留剖切", brief)
+        self.assertIn("run.py verify", brief)
+
+    def test_verify_passes_same_image_rejects_shifted(self):
+        import tempfile
+        from PIL import Image, ImageDraw
+        from sketch2room.verify import verify
+        with tempfile.TemporaryDirectory() as d:
+            base = Image.new("L", (800, 500), 240)
+            dr = ImageDraw.Draw(base)
+            for x in range(100, 800, 150):
+                dr.rectangle([x, 80, x + 90, 420], fill=90)
+            base.save(f"{d}/base.png")
+            base.save(f"{d}/same.png")
+            shifted = Image.new("L", (800, 500), 240)
+            shifted.paste(base, (60, 0))
+            shifted.save(f"{d}/shifted.png")
+            self.assertTrue(verify(f"{d}/base.png", f"{d}/same.png")["passed"])
+            self.assertFalse(verify(f"{d}/base.png", f"{d}/shifted.png")["passed"])

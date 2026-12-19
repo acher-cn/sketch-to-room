@@ -152,7 +152,7 @@ def cmd_tools(args):
     """环境自检。缺什么先装什么，不要带着缺失往下走。"""
     print(f"python  {sys.version.split()[0]}")
     missing = []
-    for mod, why in [("reportlab", "画 PDF"), ("ezdxf", "写 DXF"), ("pymupdf", "PDF 转 PNG")]:
+    for mod, why in [("reportlab", "画 PDF"), ("ezdxf", "写 DXF"), ("pymupdf", "PDF 转 PNG"), ("PIL", "效果图核对"), ("numpy", "效果图核对")]:
         try:
             __import__(mod)
             print(f"{mod:9} 有（{why}）")
@@ -173,6 +173,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="run.py", description="手绘草图/照片 → 平面图 + 3D + 效果图作业单")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("tools", help="环境自检")
+    v = sub.add_parser("verify", help="效果图几何核对：底图硬装边缘还在不在原位")
+    v.add_argument("base", help="3D 底图（或 Blender 渲染）")
+    v.add_argument("render", help="AI 重绘效果图")
+    v.add_argument("--overlay", default="", help="顺手出轮廓叠图到这个路径")
     n = sub.add_parser("new", help="写一份空白房间 JSON 模板")
     n.add_argument("path")
     for name, help_ in [("check", "只校验：尺寸链对账、出界、重叠、待确认"),
@@ -195,6 +199,11 @@ def main(argv=None):
 
     if args.cmd == "tools":
         return cmd_tools(args)
+    if args.cmd == "verify":
+        from .verify import render_report, verify
+        m = verify(args.base, args.render, overlay=args.overlay or None)
+        print(render_report(m, args.base, args.render))
+        return 0 if m["passed"] else 1
     if args.cmd == "new":
         path = Path(args.path)
         if path.exists():

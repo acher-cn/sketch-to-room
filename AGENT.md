@@ -119,7 +119,7 @@ python3 run.py build work/room.json --final
 作业单在输出目录里，照它做。视角默认三张（主视角、入口、俯视轴测，规矩在 6.3）。
 要点：先截 3D 底图锁布局（`?view=door|entry|axo&ui=0&still=1`，
 无头浏览器截，或自己浏览器里截图），产品图只借材质，提示词里写死数得出来的东西，
-出图后逐张并排数柜门。没过验收的图要么重抽，要么标明「意向图，布局不准」。
+出图后先跑 `run.py verify 底图 效果图` 量硬装轮廓（不过门槛就重出），再逐张并排数柜门。风格用默认风格卡，三张一组先主视角定风格、后两张带它当参考，规矩在 `docs/style-card.md` 和作业单第 3.5 步；实际用的提示词要跟作业单一起存档，别只留在聊天里。没过验收的图要么重抽，要么标明「意向图，布局不准」。
 
 ## 5. 成品必须和原图对一遍
 
@@ -334,5 +334,6 @@ DXF 嵌不了字体，只能写引用名（MISANS 样式指向 MiSans-Regular.tt
 |---|---|
 | `.agents/skills/sketch-to-room/SKILL.md` | 完整流程、读图清单、每种异常的处置 |
 | `.agents/skills/sketch-to-room/PROMPTS.md` | 可复用的提示词 |
+| `docs/style-card.md` | 默认风格卡、代码级核对门槛、三张一组的顺序和保证边界 |
 | `docs/room-json.md` | JSON 逐字段说明和家具类型表 |
 | `examples/` | 两个能跑的例子，改坏一个数看校验器怎么拦 |
